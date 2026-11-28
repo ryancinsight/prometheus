@@ -81,6 +81,9 @@ impl fmt::Display for InvalidNetwork {
             Self::NegativeRate { reaction } => {
                 write!(f, "reaction {reaction} has a negative rate coefficient")
             }
+            // Inline text, no `source()`: the item's acceptance puts the
+            // carried orders in this message, so a chain printer would
+            // repeat them. The typed error stays on the public field.
             Self::OrderMismatch { reaction, mismatch } => {
                 write!(f, "reaction {reaction}: {mismatch}")
             }
@@ -109,9 +112,12 @@ impl fmt::Display for StateDimensionMismatch {
             state,
             output,
         } = self;
+        // Which call failed is not recorded: the derivative output holds one
+        // entry per species, the Jacobian output one per species pair.
+        let jacobian = n_species.saturating_mul(*n_species);
         write!(
             f,
-            "network of {n_species} species received a state of length {state} and an output of length {output}"
+            "network of {n_species} species expects state length {n_species} and output length {n_species} (derivative) or {jacobian} (Jacobian); received state {state}, output {output}"
         )
     }
 }

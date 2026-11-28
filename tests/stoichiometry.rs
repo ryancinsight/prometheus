@@ -135,4 +135,8 @@ fn out_of_range_stoichiometry_displays_the_faulting_indices() {
         common::error_text(&out_of_range(Some(11), Some(12), 5, 4)),
         "entry outside the 5-species, 4-reaction matrix: species 11, reaction 12"
     );
+    assert_eq!(
+        common::error_text(&out_of_range(None, None, 9, 10)),
+        "entry outside the 9-species, 10-reaction matrix"
+    );
 }

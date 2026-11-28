@@ -84,9 +84,9 @@ impl fmt::Display for InvalidStoichiometry {
             } => {
                 write!(
                     f,
-                    "entry outside the {n_species}-species, {n_reactions}-reaction matrix:"
+                    "entry outside the {n_species}-species, {n_reactions}-reaction matrix"
                 )?;
-                let mut separator = " ";
+                let mut separator = ": ";
                 if let Some(species) = species {
                     write!(f, "{separator}species {species}")?;
                     separator = ", ";

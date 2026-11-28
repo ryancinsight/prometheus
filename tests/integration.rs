@@ -15,7 +15,7 @@ use horae::integration::{
 use horae::system::{ExplicitSystem, ImplicitSystem};
 use horae::time::{Instant, StepSize};
 use prometheus::rate::{FirstOrderConstant, SecondOrderConstant, ThirdOrderConstant};
-use prometheus::{ReactionNetwork, StoichiometricMatrix};
+use prometheus::{ReactionNetwork, StateDimensionMismatch, StoichiometricMatrix};
 
 fn assert_close(actual: f64, expected: f64, tolerance: f64) {
     let error = (actual - expected).abs();
@@ -427,25 +427,42 @@ fn backward_euler_validates_robertson_stiff_trajectory() {
 }
 
 #[test]
-fn state_dimension_mismatch_displays_species_state_and_output_lengths() {
+fn state_dimension_mismatch_displays_expected_and_received_lengths() {
     let network = robertson();
     let time = Instant::new(Time::from_base(0.0)).expect("finite fixture");
 
-    let mut derivative = [0.0_f64; 3];
-    let short_state = network
+    let mut derivative = [0.0_f64; 4];
+    let from_evaluate = network
         .evaluate(time, &[1.0, 0.0], &mut derivative)
         .expect_err("a two-entry state does not fit three species");
     assert_eq!(
-        common::error_text(&short_state),
-        "network of 3 species received a state of length 2 and an output of length 3"
+        common::error_text(&from_evaluate),
+        "network of 3 species expects state length 3 and output length 3 (derivative) or 9 (Jacobian); received state 2, output 4"
     );
 
+    // Distinct in every field from the error above, so no printed value can
+    // be a constant of the message.
+    let literal = StateDimensionMismatch {
+        n_species: 5,
+        state: 7,
+        output: 11,
+    };
+    assert_eq!(
+        common::error_text(&literal),
+        "network of 5 species expects state length 5 and output length 5 (derivative) or 25 (Jacobian); received state 7, output 11"
+    );
+}
+
+#[test]
+fn state_dimension_mismatch_from_jacobian_reports_the_jacobian_output() {
+    let network = robertson();
+    let time = Instant::new(Time::from_base(0.0)).expect("finite fixture");
     let mut jacobian = [0.0_f64; 5];
-    let short_jacobian = network
+    let error = network
         .jacobian(time, &[1.0, 0.0, 0.0], &mut jacobian)
         .expect_err("five entries do not hold a three-by-three Jacobian");
     assert_eq!(
-        common::error_text(&short_jacobian),
-        "network of 3 species received a state of length 3 and an output of length 5"
+        common::error_text(&error),
+        "network of 3 species expects state length 3 and output length 3 (derivative) or 9 (Jacobian); received state 3, output 5"
     );
 }
