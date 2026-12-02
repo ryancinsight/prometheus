@@ -1,5 +1,8 @@
 # Prometheus Backlog
 
+[Atlas v1 dependency backlog and release checklist](docs/atlas-v1-handoffs.md)
+
+
 <a id="prometheus-stable-qualification"></a>
 ## PROMETHEUS-STABLE-QUALIFICATION — prometheus stable-release qualification [patch] — todo
 - priority: verification; milestone: M-rate-typing; basis: `b98d17547cd3`.
