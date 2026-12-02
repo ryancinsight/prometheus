@@ -93,6 +93,35 @@ jobs:
       - name: Build at the declared floor
         run: cargo check --locked --all-features --all-targets
 
+  # Rustdoc checks the error number of a `compile_fail,E....` doctest only on
+  # a nightly compiler: stable reports `ok` for a doctest that fails with a
+  # different error. The date is pinned so a new nightly cannot turn this job
+  # red on its own; advancing it is a reviewed change. As in the MSRV job, the
+  # environment variable overrides the committed `rust-toolchain.toml` pin.
+  doctest-error-codes:
+    name: Doctest error codes (nightly-2026-08-01)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      NIGHTLY: nightly-2026-08-01
+      RUSTUP_TOOLCHAIN: nightly-2026-08-01
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - uses: dtolnay/rust-toolchain@a5f673d0ba8626c3977bb416a1612774bc82181b
+        with:
+          toolchain: ${{ env.NIGHTLY }}
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Cache setup left the lockfile alone
+        run: git diff --exit-code -- Cargo.lock
+      - name: Show the compiler under test
+        run: |
+          rustc --version
+          rustup show active-toolchain | grep -q "${NIGHTLY}" || { echo "::error::job is not running ${NIGHTLY}"; exit 1; }
+      - name: Documentation tests with error codes checked
+        run: cargo test --locked --doc --all-features
+
   # Public-surface compatibility, informational on pull requests. The blocking
   # comparison belongs to a release (atlas ATLAS-SEMVER-GATE-MAIN-PUSH-RED), so
   # this call never passes `release-gate`.
