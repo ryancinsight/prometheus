@@ -440,8 +440,7 @@ fn state_dimension_mismatch_displays_expected_and_received_lengths() {
         "network of 3 species expects state length 3 and output length 3 (derivative) or 9 (Jacobian); received state 2, output 4"
     );
 
-    // Distinct in every field from the error above, so no printed value can
-    // be a constant of the message.
+    // Differs from the error above in every field.
     let literal = StateDimensionMismatch {
         n_species: 5,
         state: 7,
