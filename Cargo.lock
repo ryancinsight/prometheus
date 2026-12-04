@@ -221,8 +221,8 @@ dependencies = [
 
 [[package]]
 name = "leto"
-version = "0.52.0"
-source = "git+https://github.com/ryancinsight/leto#d47f37f2854e75df35908985a6ff3f0e5296afd4"
+version = "0.52.1"
+source = "git+https://github.com/ryancinsight/leto#562b7a395eaf1935ef40f4b79b66090842ba28cb"
 dependencies = [
  "aequitas",
  "eunomia",
