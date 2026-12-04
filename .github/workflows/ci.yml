@@ -4,6 +4,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
 
 permissions:
   contents: read
@@ -78,9 +79,10 @@ jobs:
       RUSTUP_TOOLCHAIN: "1.95"
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-      - uses: dtolnay/rust-toolchain@a5f673d0ba8626c3977bb416a1612774bc82181b
-        with:
-          toolchain: ${{ env.MSRV }}
+      # The pinned setup action hard-codes its own toolchain and has no
+      # `toolchain` input, so the floor is installed by name instead.
+      - name: Install the declared floor
+        run: rustup toolchain install "${MSRV}" --profile minimal
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -92,6 +94,45 @@ jobs:
           rustc --version | grep -q "${MSRV}" || { echo "::error::MSRV job is not running ${MSRV}"; exit 1; }
       - name: Build at the declared floor
         run: cargo check --locked --all-features --all-targets
+
+  # Rustdoc checks the error number of a `compile_fail,E....` doctest only on
+  # a nightly compiler: stable reports `ok` for a doctest that fails with a
+  # different error. The date is pinned so a new nightly cannot turn this job
+  # red on its own; advancing it is a reviewed change, made to the stack's
+  # shared nightly pin. As in the MSRV job, the environment variable overrides
+  # the committed `rust-toolchain.toml` pin.
+  doctest-error-codes:
+    name: Doctest error codes (pinned nightly)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      RUSTUP_TOOLCHAIN: nightly-2026-08-01
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+      - name: Install the pinned nightly
+        run: rustup toolchain install "${RUSTUP_TOOLCHAIN}" --profile minimal
+      - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Cache setup left the lockfile alone
+        run: git diff --exit-code -- Cargo.lock
+      # `cargo rustc` and `cargo rustdoc` run the compiler cargo resolves,
+      # which honors RUSTC and RUSTDOC; `rustup run` runs the pinned
+      # toolchain's own binaries. An override that points cargo elsewhere
+      # makes the two disagree, and the doctests would then run unchecked.
+      - name: The compilers cargo runs are the pinned nightly
+        run: |
+          for tool in rustc rustdoc; do
+            want=$(rustup run "${RUSTUP_TOOLCHAIN}" "$tool" -vV)
+            got=$(cargo "$tool" --locked --lib -- -vV)
+            echo "$got"
+            if [ "$got" != "$want" ] || ! grep -q '^release: .*-nightly$' <<< "$got"; then
+              echo "::error::cargo runs a $tool that is not ${RUSTUP_TOOLCHAIN}"
+              exit 1
+            fi
+          done
+      - name: Documentation tests with error codes checked
+        run: cargo test --locked --doc --all-features
 
   # Public-surface compatibility, informational on pull requests. The blocking
   # comparison belongs to a release (atlas ATLAS-SEMVER-GATE-MAIN-PUSH-RED), so
@@ -112,3 +153,37 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
       - uses: dtolnay/rust-toolchain@a5f673d0ba8626c3977bb416a1612774bc82181b
       - uses: EmbarkStudios/cargo-deny-action@3c6349835b2b7b196a839186cb8b78e02f7b5f25
+
+  # The one check to require. A draft pull request never reads as passing, and
+  # a failed, cancelled or skipped job fails the aggregate. `semver` is
+  # informational on pull requests (see above): the aggregate waits for it and
+  # reports its result without gating on it.
+  aggregate:
+    name: CI aggregate
+    if: always()
+    needs: [verify, msrv, doctest-error-codes, semver, supply-chain]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every job to succeed on a ready change
+        env:
+          DRAFT: ${{ github.event.pull_request.draft }}
+          VERIFY: ${{ needs.verify.result }}
+          MSRV: ${{ needs.msrv.result }}
+          DOCTEST_ERROR_CODES: ${{ needs.doctest-error-codes.result }}
+          SEMVER: ${{ needs.semver.result }}
+          SUPPLY_CHAIN: ${{ needs.supply-chain.result }}
+        run: |
+          if [ "$DRAFT" = "true" ]; then
+            echo "draft pull request: mark it ready for review" >&2
+            exit 1
+          fi
+          echo "semver (informational) concluded $SEMVER"
+          status=0
+          for entry in "verify:$VERIFY" "msrv:$MSRV" "doctest-error-codes:$DOCTEST_ERROR_CODES" "supply-chain:$SUPPLY_CHAIN"; do
+            if [ "${entry#*:}" != "success" ]; then
+              echo "${entry%%:*} concluded ${entry#*:}" >&2
+              status=1
+            fi
+          done
+          exit "$status"
