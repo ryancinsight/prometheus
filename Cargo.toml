@@ -14,6 +14,16 @@ readme = "README.md"
 keywords = ["chemical-kinetics", "reaction-network", "stoichiometry", "multiphysics"]
 categories = ["science", "simulation"]
 publish = true
+# Ship the library, its tests and the license and changelog; repository
+# tooling (hooks, workflows, scripts, audits, handoff notes) stays out.
+include = [
+    "/src/**",
+    "/tests/**",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/LICENSE-MIT",
+    "/LICENSE-APACHE",
+]
 
 [lib]
 # Import path stays `prometheus` regardless of the registry name above.
@@ -21,15 +31,15 @@ name = "prometheus"
 path = "src/lib.rs"
 
 [dependencies]
-aequitas = { version = "0.5.0", default-features = false }
-eunomia = { version = "0.12.1", default-features = false }
+aequitas = { version = "0.11.0", default-features = false }
+eunomia = { version = "0.13.1", default-features = false }
 # Type-level dimension exponents: the rate-constant order is read from them.
 typenum = { version = "1.20.1", default-features = false }
 # Sparse stoichiometric storage. Default features pull mnemosyne; Phase 0 only
 # needs the COO layout, so the allocator substrate stays out of this graph.
-leto = { version = "0.52.0", git = "https://github.com/ryancinsight/leto", default-features = false, features = ["std"], optional = true }
+leto = { version = "0.53.0", default-features = false, features = ["std"], optional = true }
 # Time-integration policy. The reaction system is a Horae `ExplicitSystem`.
-horae-time = { version = "0.4.0", default-features = false, optional = true }
+horae-time = { version = "0.6.0", default-features = false, optional = true }
 
 [dev-dependencies]
 proptest = "1.11.0"

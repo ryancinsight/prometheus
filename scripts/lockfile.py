@@ -29,15 +29,20 @@ import re
 import subprocess
 import sys
 import tempfile
+import tomllib
 from pathlib import Path
 
 REPOSITORY = Path(__file__).resolve().parent.parent
 LOCKFILE = REPOSITORY / "Cargo.lock"
 MANIFEST = REPOSITORY / "Cargo.toml"
 
-# Any first-party dependency resolves through one of these. A lock with none of
-# them has been flattened by the overlay.
+# A first-party git dependency resolves through one of these. A lock with none
+# of them, for a manifest that declares at least one such dependency, has been
+# flattened by the overlay. A manifest that takes every first-party provider
+# from crates.io legitimately has none, so the count alone is no diagnosis.
 FIRST_PARTY_SOURCE = re.compile(r'^source = "git\+https://github\.com/ryancinsight/', re.M)
+FIRST_PARTY_GIT = "https://github.com/ryancinsight/"
+DEPENDENCY_TABLES = ("dependencies", "dev-dependencies", "build-dependencies")
 
 # Metadata performs resolution rather than compilation. The deadline bounds a
 # blocked registry/file-cache acquisition as well as network access.
@@ -47,6 +52,25 @@ ACTIVATIONS = ((), ("--all-features",))
 # Allow one pass per activation and a final stability check. Non-convergence
 # remains an error rather than silently accepting the final written lock.
 RESOLUTION_PASSES = len(ACTIVATIONS) + 1
+
+
+def declared_first_party_git(manifest_text: str) -> int:
+    """Count dependencies the manifest declares on first-party git sources.
+
+    Reads the manifest alone, so a flattened lock cannot influence the answer.
+    Covers the top-level and `[target.*]` dependency tables.
+    """
+    manifest = tomllib.loads(manifest_text)
+    tables = [manifest.get(table, {}) for table in DEPENDENCY_TABLES]
+    for target in manifest.get("target", {}).values():
+        tables.extend(target.get(table, {}) for table in DEPENDENCY_TABLES)
+    return sum(
+        1
+        for table in tables
+        for specification in table.values()
+        if isinstance(specification, dict)
+        and str(specification.get("git", "")).startswith(FIRST_PARTY_GIT)
+    )
 
 
 def run_command(
@@ -204,7 +228,8 @@ def check() -> int:
         return 1
 
     sources = len(FIRST_PARTY_SOURCE.findall(LOCKFILE.read_text(encoding="utf-8")))
-    if sources == 0:
+    declared = declared_first_party_git(MANIFEST.read_text(encoding="utf-8"))
+    if sources == 0 and declared > 0:
         print(
             "error: Cargo.lock contains no first-party git sources.\n"
             "\n"
@@ -220,7 +245,10 @@ def check() -> int:
     if check_resolution() != 0:
         return 1
 
-    print(f"Cargo.lock resolves under --locked; {sources} first-party git sources.")
+    print(
+        f"Cargo.lock resolves under --locked; {sources} first-party git sources "
+        f"for {declared} declared first-party git dependencies."
+    )
     return 0
 
 
@@ -229,9 +257,10 @@ def check_staged() -> int:
 
     Deliberately does not run cargo. A pre-commit hook has to be fast enough that
     nobody reaches for `--no-verify`, and the flattened lock has an unmistakable
-    signature -- zero first-party git sources -- that a text scan settles
-    instantly. Staleness, the other failure `--check` detects, needs real
-    resolution and stays a pre-push concern.
+    signature -- zero first-party git sources while the staged manifest still
+    declares one -- that a text scan settles instantly. Staleness, the other
+    failure `--check` detects, needs real resolution and stays a pre-push
+    concern.
 
     Checking the *staged blob* rather than the working file is the point: the
     working copy may already have been repaired while the poisoned version sits
@@ -256,6 +285,18 @@ def check_staged() -> int:
         return 1
 
     if len(FIRST_PARTY_SOURCE.findall(blob.stdout)) > 0:
+        return 0
+
+    # The staged manifest decides whether a git source is owed: one that takes
+    # every first-party provider from crates.io owes none.
+    manifest = run_command(
+        ["git", "show", ":Cargo.toml"],
+        timeout=LOCAL_COMMAND_TIMEOUT_SECONDS,
+    )
+    if manifest.returncode != 0:
+        print(f"error: staged Cargo.toml could not be read:\n{manifest.stderr}", file=sys.stderr)
+        return 1
+    if declared_first_party_git(manifest.stdout) == 0:
         return 0
 
     print(

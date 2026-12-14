@@ -66,13 +66,24 @@ All notable changes are documented here, following a keep-a-changelog shape.
   an enum change. See
   [ADR 0002](docs/adr/0002-rate-constant-typing.md) and the
   [migration guide](docs/migration.md).
-- Advance the public provider cohort. The manifest requires `aequitas` 0.5.0,
-  `eunomia` 0.12.1, the optional `leto` 0.52.0 and the optional `horae-time`
-  0.4.0. The lock resolves `aequitas`, `eunomia` and `horae-time` from the
-  crates.io registry and `leto` from one revision of its git repository.
-  Prometheus binds its scalar contract to Eunomia 0.12, so code generic over
-  the Eunomia 0.11 `RealField` bound no longer satisfies Prometheus's public
-  bounds. See
+- Advance the public provider cohort to Eunomia 0.13. The manifest requires
+  `aequitas` 0.11.0, `eunomia` 0.13.1, the optional `leto` 0.53.0 and the
+  optional `horae-time` 0.6.0, and the lock resolves all four from the
+  crates.io registry; Leto no longer comes from a git revision. Each is a
+  pre-1.0 minor whose types appear in Prometheus's public API (`RealField`
+  bounds, Aequitas quantities, the Horae `ExplicitSystem`/`ImplicitSystem`
+  implementations), so a consumer moves them together: code generic over an
+  earlier Eunomia `RealField`, or passing Aequitas quantities of another line,
+  no longer satisfies Prometheus's public bounds. The Eunomia floor is 0.13.1
+  rather than 0.13.0 because 0.13.0 took the exact wide-accumulator path for
+  every complex float product (about 19x slower); 0.13.1 gives the same
+  results. Prometheus needed no source change: it performs no unit
+  conversion, complex arithmetic or integer division, so Eunomia 0.13's
+  single-rounding `UnitScalar`, `Complex<T>` bound and integer
+  division-by-zero panic do not reach it, and every test passes unchanged.
+  `scripts/lockfile.py` now diagnoses an overlay-flattened lock only when the
+  manifest still declares a first-party git dependency, since a registry-only
+  graph legitimately has none. See
   [ADR 0001](docs/adr/0001-provider-cohort-contract.md) and the
   [migration guide](docs/migration.md).
 - The optional time-integration dependency is declared as the registry package
