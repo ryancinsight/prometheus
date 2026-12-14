@@ -4,6 +4,10 @@ All notable changes are documented here, following a keep-a-changelog shape.
 
 ## [Unreleased]
 
+## [0.1.0] - 2026-12-14
+
+First crates.io release, as `prometheus-kinetics` (library path `prometheus`).
+
 ### Added
 
 - `Display` and `core::error::Error` for `InvalidNetwork`,
