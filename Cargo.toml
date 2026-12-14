@@ -14,6 +14,16 @@ readme = "README.md"
 keywords = ["chemical-kinetics", "reaction-network", "stoichiometry", "multiphysics"]
 categories = ["science", "simulation"]
 publish = true
+# Ship the library, its tests and the license and changelog; repository
+# tooling (hooks, workflows, scripts, audits, handoff notes) stays out.
+include = [
+    "/src/**",
+    "/tests/**",
+    "/README.md",
+    "/CHANGELOG.md",
+    "/LICENSE-MIT",
+    "/LICENSE-APACHE",
+]
 
 [lib]
 # Import path stays `prometheus` regardless of the registry name above.

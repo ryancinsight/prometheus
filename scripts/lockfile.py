@@ -258,8 +258,9 @@ def check_staged() -> int:
     Deliberately does not run cargo. A pre-commit hook has to be fast enough that
     nobody reaches for `--no-verify`, and the flattened lock has an unmistakable
     signature -- zero first-party git sources while the staged manifest still
-    declares one -- that a text scan settles instantly. Staleness, the other failure `--check` detects, needs real
-    resolution and stays a pre-push concern.
+    declares one -- that a text scan settles instantly. Staleness, the other
+    failure `--check` detects, needs real resolution and stays a pre-push
+    concern.
 
     Checking the *staged blob* rather than the working file is the point: the
     working copy may already have been repaired while the poisoned version sits
