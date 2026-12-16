@@ -4,6 +4,13 @@ All notable changes are documented here, following a keep-a-changelog shape.
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-16
+
+### Changed
+
+- [major] The optional reaction network adapter now implements the Horae 0.7
+  `ExplicitSystem` trait. Update callers using the adapter to Horae 0.7.
+
 ## [0.1.0] - 2026-12-14
 
 First crates.io release, as `prometheus-kinetics` (library path `prometheus`).
