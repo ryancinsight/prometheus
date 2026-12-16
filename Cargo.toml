@@ -3,7 +3,7 @@
 # publishes as `prometheus-kinetics` while the library keeps its `prometheus`
 # module path — the same convention `proteus-mat` and `gaia-mesh` follow.
 name = "prometheus-kinetics"
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.95"
 authors = ["Ryan Clanton <ryanclanton@outlook.com>"]
@@ -39,7 +39,7 @@ typenum = { version = "1.20.1", default-features = false }
 # needs the COO layout, so the allocator substrate stays out of this graph.
 leto = { version = "0.53.0", default-features = false, features = ["std"], optional = true }
 # Time-integration policy. The reaction system is a Horae `ExplicitSystem`.
-horae-time = { version = "0.6.0", default-features = false, optional = true }
+horae-time = { version = "0.7.0", default-features = false, optional = true }
 
 [dev-dependencies]
 proptest = "1.11.0"
