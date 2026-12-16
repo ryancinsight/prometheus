@@ -25,10 +25,14 @@ one changelog-drift repair, and this ladder item. No source determines the
 
 ## Decision
 
+The 0.2.0 release updated the Horae adapter. All three outstanding exits
+remain open and move to successive minors in dependency order. The
+independent review and consumer evidence are still required.
+
 Adopt a five-milestone ladder to 1.0. The ladder opens `backlog.md`; every
 open item carries exactly one `milestone:` assignment.
 
-- **M-rate-typing** (0.2.0): the rate-constant dimension is enforced.
+- **M-rate-typing** (0.3.0): the rate-constant dimension is enforced.
   Exit: a coefficient whose dimension does not match the reaction's total
   order is rejected at compile time or as a typed error, for
   `mass_action_rate` and `ReactionNetwork::evaluate`
@@ -39,14 +43,14 @@ open item carries exactly one `milestone:` assignment.
   rejection test (a `compile_fail` doctest or `matches!` on the error
   variant) — the check fails on a build where a first-order constant with
   order-2 reactants compiles and returns a rate.
-- **M-oracle-hardening** (0.2.0): the network oracle and power edges are
+- **M-oracle-hardening** (0.4.0): the network oracle and power edges are
   pinned. Exit: narrowing delivered (PR #80: the dense reference raises each
   base by repetition); the `-0.0`/`-infinity`/subnormal edge tests pass and
   the `-0.0`/`-infinity` cases kill the `base.abs()` mutant
   (`negative_zero_base_keeps_the_parity_sign`,
   `negative_infinite_base_keeps_the_parity_sign` and
   `subnormal_base_underflows_to_a_parity_signed_zero`, PR #106).
-- **M-board-hygiene** (0.2.0): the changelog states the shipped cohort.
+- **M-board-hygiene** (0.5.0): the changelog states the shipped cohort.
   Exit: every provider version named in `CHANGELOG.md` equals the
   `Cargo.toml` requirement at the head — the grep comparison fails on drift.
 - **M-1.0** (1.0.0): stable kinetics release (**authority-gated**). Exit:
