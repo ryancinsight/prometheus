@@ -2,6 +2,8 @@
 
 pub mod common;
 
+use aequitas::systems::si::quantities::{AmountOfSubstance, Mass};
+use aequitas::systems::si::units::{Gram, KilogramPerMole};
 use eunomia::RealField;
 use prometheus::{InvalidStoichiometry, MisshapedMasses, MolarMass, StoichiometricMatrix};
 
@@ -12,9 +14,9 @@ fn water_formation_conserves_mass_exactly_f64() {
     assert_eq!(residuals.len(), 1);
     // -2*2 + -1*32 + 2*18 = 0; integers are binary64-exact, so the bit
     // pattern is the structural zero rather than a rounded near-zero.
-    assert_eq!(residuals[0].to_bits(), 0.0f64.to_bits());
+    assert_eq!(residuals[0].as_base().to_bits(), 0.0f64.to_bits());
     assert!(
-        nu.conserves_mass(&masses, 0.0)
+        nu.conserves_mass(&masses, MolarMass::from_base(0.0))
             .expect("matching species count")
     );
 }
@@ -23,9 +25,9 @@ fn water_formation_conserves_mass_exactly_f64() {
 fn water_formation_conserves_mass_exactly_f32() {
     let (nu, masses) = common::water_formation::<f32>();
     let residuals = nu.mass_residuals(&masses).expect("matching species count");
-    assert_eq!(residuals[0].to_bits(), 0.0f32.to_bits());
+    assert_eq!(residuals[0].as_base().to_bits(), 0.0f32.to_bits());
     assert!(
-        nu.conserves_mass(&masses, 0.0)
+        nu.conserves_mass(&masses, MolarMass::from_base(0.0))
             .expect("matching species count")
     );
 }
@@ -37,8 +39,11 @@ fn unbalanced_network_reports_nonzero_residual() {
         .expect("in-range");
     let masses = [MolarMass::from_base(2.0), MolarMass::from_base(18.0)];
     let residual = nu.mass_residuals(&masses).expect("matching")[0];
-    assert_eq!(residual.to_bits(), 16.0f64.to_bits());
-    assert!(!nu.conserves_mass(&masses, 0.0).expect("matching"));
+    assert_eq!(residual.as_base().to_bits(), 16.0f64.to_bits());
+    assert!(
+        !nu.conserves_mass(&masses, MolarMass::from_base(0.0))
+            .expect("matching")
+    );
 }
 
 #[test]
@@ -111,6 +116,50 @@ fn empty_stoichiometry_displays_its_invariant() {
     assert_eq!(
         common::error_text(&InvalidStoichiometry::Empty),
         "a stoichiometric matrix needs at least one species and one reaction"
+    );
+}
+
+/// A → B with M(A) = 2 kg/mol and M(B) = 1 kg/mol. The residual is −1 kg/mol.
+fn unbalanced_ab() -> (StoichiometricMatrix<f64>, [MolarMass<f64>; 2]) {
+    let nu = StoichiometricMatrix::try_from_entries(2, 1, [(0, 0, -1.0), (1, 0, 1.0)])
+        .expect("in-range");
+    let masses = [MolarMass::from_base(2.0), MolarMass::from_base(1.0)];
+    (nu, masses)
+}
+
+#[test]
+fn mass_residual_is_a_molar_mass_and_matches_the_scalar_sum() {
+    let (nu, masses) = unbalanced_ab();
+    let residual = nu.mass_residuals(&masses).expect("matching")[0];
+    // −1·2 + 1·1 = −1 kg/mol, the same bits the unwrapped product produced.
+    assert_eq!(residual.as_base().to_bits(), (-1.0_f64).to_bits());
+
+    let half_kilogram = MolarMass::<f64>::from_base(0.5);
+    let one_kilogram = MolarMass::<f64>::from_base(1.0);
+    assert_eq!(
+        half_kilogram.as_base().to_bits(),
+        MolarMass::<f64>::from_unit::<KilogramPerMole>(0.5)
+            .as_base()
+            .to_bits()
+    );
+    assert!(!nu.conserves_mass(&masses, half_kilogram).expect("matching"));
+    assert!(nu.conserves_mass(&masses, one_kilogram).expect("matching"));
+
+    // 0.5 g/mol is Mass(0.5 g) / 1 mol, not the bare number 0.5.
+    let half_gram_per_mole: MolarMass<f64> =
+        Mass::from_unit::<Gram>(0.5) / AmountOfSubstance::from_base(1.0);
+    assert_ne!(
+        half_gram_per_mole.as_base().to_bits(),
+        half_kilogram.as_base().to_bits()
+    );
+    assert_eq!(
+        nu.conserves_mass(&masses, half_gram_per_mole)
+            .expect("matching"),
+        residual.as_base().abs() <= *half_gram_per_mole.as_base()
+    );
+    assert_eq!(
+        nu.conserves_mass(&masses, half_kilogram).expect("matching"),
+        residual.as_base().abs() <= *half_kilogram.as_base()
     );
 }
 

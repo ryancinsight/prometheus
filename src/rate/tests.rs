@@ -1,9 +1,9 @@
-use super::{Order, RateOrderMismatch, accumulate_order, check_order, mass_action_product};
+use super::{RateOrderMismatch, accumulate_order, check_order, mass_action_product};
 use eunomia::RealField;
 
 /// First order above `i32::MAX`: the least order the former narrowing
 /// clamped, and an even one.
-const FIRST_UNSIGNED_ORDER: Order = 1 << 31;
+const FIRST_UNSIGNED_ORDER: u32 = 1 << 31;
 
 /// Relative error bound of `base^u32::MAX` in `f64`.
 ///
@@ -38,7 +38,7 @@ const FIRST_UNSIGNED_ORDER: Order = 1 << 31;
 /// nothing is bounded; only `f64` carries it.
 const RELATIVE_BOUND_AT_U32_MAX: f64 = 4.8e-7;
 
-fn power<T: RealField>(base: f64, order: Order) -> T {
+fn power<T: RealField>(base: f64, order: u32) -> T {
     mass_action_product(T::ONE, [(T::from_f64(base), order)])
 }
 
@@ -46,7 +46,7 @@ fn power<T: RealField>(base: f64, order: Order) -> T {
 /// for bit, so the sign of zero and of infinity is checked. `f32` widens
 /// to `f64` exactly. Both are evaluated before the assertion so a failure
 /// reports each type.
-fn assert_exact_at_both(base: f64, order: Order, expected: f64) {
+fn assert_exact_at_both(base: f64, order: u32, expected: f64) {
     let single = f64::from(power::<f32>(base, order));
     let double = power::<f64>(base, order);
     assert!(

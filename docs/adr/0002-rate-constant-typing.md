@@ -40,22 +40,25 @@ automated clients and were not read.
 
 1. `trait RateConstantDimension { const ORDER: i32 }` is implemented for the
    aequitas dimension with amount exponent `N`, length exponent `N·(-3)`, time
-   exponent `-1`, no other base exponent, and base semantics; `ORDER = 1 - N`.
-   Every other dimension has no implementation and is rejected at compile
-   time. The trait is sealed: its supertrait `sealed::Sealed` is in a private
-   module and is implemented only for that one `Dimension<...>` shape under
-   the bounds below (`src/rate/dimension.rs:18-19,144,152-156,163-170`), so no
-   downstream type implements the trait and declares an order its dimension
-   does not have, which the rejected `RateConstant::new(value, order)` names
-   as the defect. Exponents are read through `typenum`, a new direct
-   dependency already in the lock as an `aequitas` dependency. `ORDER` is an
-   `i32`, so the amount exponent is bounded at the type level by
-   `N > -(2³¹-1)` and `N ≤ 2³¹-1` (`IsGreater`, `IsLessOrEqual`), which is
-   where `typenum`'s `I32`, built by shifting, is exact and `1 - N` does not
-   overflow. A dimension outside the range has no implementation. The orders a
-   rate-constant dimension denotes are therefore `-(2³¹-2)` to `2³¹-1`; a
-   reaction of order `2³¹` or more has no rate-constant dimension, and under
-   decision 2 `mass_action_rate` returns `RateOrderMismatch` for it.
+   exponent `-1`, and no other base exponent; `ORDER = 1 - N`. Order 1
+   (`N = 0`) admits only `FirstOrderRateConstantSemantics`. Untagged reciprocal
+   time is `Frequency`, so it has no implementation. Every other order admits
+   `BaseSemantics` only, which is the marker on `ReactionRate`,
+   `SecondOrderRateCoefficient` and `ThirdOrderRateCoefficient`. Every other
+   dimension has no implementation and is rejected at compile time. The trait
+   is sealed: its supertrait `sealed::Sealed` is in a private module and is
+   implemented only for those shapes, so no downstream type implements the
+   trait and declares an order its dimension does not have. Exponents are read
+   through `typenum`, a direct dependency already in the lock as an `aequitas`
+   dependency. `ORDER` is an `i32`, so the amount exponent is bounded at the
+   type level by `N > -(2³¹-1)` and `N ≤ 2³¹-1` (`IsGreater`, `IsLessOrEqual`),
+   which is where `typenum`'s `I32`, built by shifting, is exact and `1 - N`
+   does not overflow. A dimension outside the range has no implementation. The
+   orders a rate-constant dimension denotes are therefore `-(2³¹-2)` to
+   `2³¹-1`; a reaction of order `2³¹` or more has no rate-constant dimension,
+   and under decision 2 `mass_action_rate` returns `RateOrderMismatch` for it.
+   Order 1 is inside that range and is the tagged impl, not the bounded
+   `BaseSemantics` impl.
 2. `mass_action_rate` takes `D: RateConstantDimension` and returns
    `Result<ReactionRate<T>, RateOrderMismatch>` carrying the coefficient order
    and the reactant order sum. The sum is formed in `u64`, saturating, so no
@@ -78,6 +81,7 @@ break; the class is set by inspection.
 
 - 2026-11-16: bounded the amount exponent `N` to the range above, because the first draft read `ORDER` as `1 - N::I32` with no bound on `N` and a judge built an amount exponent of `-(2³²+2)`, whose `I32` is `-2`, so `ORDER` read 3; evidence: the `compile_fail` doctests on `RateConstantDimension`, which pin every constrained axis, each range edge and that exponent.
 - 2026-11-16: sealed `RateConstantDimension` with a private-module supertrait implemented only for the one `Dimension<...>` shape of decision 1, because the unsealed trait let a downstream `impl RateConstantDimension for Local { const ORDER: i32 = 2; }` meet the `D: RateConstantDimension` bound of `mass_action_rate` and `RateConstant::from`, a caller-declared order; evidence commit `ef30785` and the `compile_fail,E0277` doctest on the trait, whose impl compiles at the commit before the seal.
+- 2026-12-17: order 1 admits only `FirstOrderRateConstantSemantics`. The `BaseSemantics` impl excludes amount exponent 0, so an acoustic `Frequency` is not a first-order constant, and a `DecayConstant` is not one either. Orders other than 1 stay `BaseSemantics`. `Order` is a `u32` newtype and a network reactant is `Reactant { species: SpeciesIndex, order: Order }`. This is a public break, 0.2.0 to 0.3.0. Evidence: the `compile_fail,E0277` doctests on untagged reciprocal time and `DecayConstantSemantics`, the `compile_fail,E0308` doctest on a swapped `Reactant`, and the closed-form rate tests, whose numeric results are unchanged.
 
 ## Rejected alternatives
 

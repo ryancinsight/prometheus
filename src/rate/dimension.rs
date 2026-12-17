@@ -2,18 +2,27 @@
 
 use core::ops::Mul;
 
-use aequitas::dimension::{BaseSemantics, Dimension};
-use typenum::{Integer, IsGreater, IsLessOrEqual, N1, N3, N2147483647, P2147483647, True, Z0};
+use aequitas::dimension::{BaseSemantics, Dimension, FirstOrderRateConstantSemantics};
+use typenum::{
+    False, Integer, IsEqual, IsGreater, IsLessOrEqual, N1, N3, N2147483647, P2147483647, True, Z0,
+};
 
 /// A dimension that is the rate constant of a mass-action reaction of a
 /// definite overall order.
 ///
-/// Implemented for exactly the dimensions `mol^(1-n)·m^(3n-3)·s⁻¹`, that is
-/// the aequitas dimension with amount exponent `N`, length exponent `-3·N`,
-/// time exponent `-1`, no mass, current, temperature or luminosity exponent,
-/// and the base semantics marker. The overall order is `1 - N`. Every other
-/// dimension, a temperature or a `MolarConcentration` included, has no
-/// implementation, so it is rejected at compile time.
+/// Implemented for the dimensions `mol^(1-n)·m^(3n-3)·s⁻¹`: amount exponent
+/// `N`, length exponent `-3·N`, time exponent `-1`, and zero exponents of
+/// mass, current, temperature and luminosity. The overall order is `1 - N`.
+///
+/// Order 1 (`N = 0`) admits only aequitas
+/// [`FirstOrderRateConstantSemantics`](aequitas::dimension::FirstOrderRateConstantSemantics).
+/// Untagged reciprocal time is a
+/// [`Frequency`](aequitas::systems::si::quantities::Frequency) and has no
+/// implementation. Every other order admits
+/// [`BaseSemantics`](aequitas::dimension::BaseSemantics) only, which is the
+/// marker on `ReactionRate`, `SecondOrderRateCoefficient` and
+/// `ThirdOrderRateCoefficient`. A temperature, a molar concentration, an
+/// angular velocity or a nuclear decay constant has no implementation.
 ///
 /// The trait is sealed: its supertrait lives in a private module, so no type
 /// outside this crate can implement it and declare an order its dimension
@@ -32,9 +41,9 @@ use typenum::{Integer, IsGreater, IsLessOrEqual, N1, N3, N2147483647, P214748364
 /// instead of being read through a truncating conversion. Orders from `2³¹`
 /// upward are therefore not expressible as rate-constant dimensions.
 ///
-/// The second-order constant is read. Each example after it varies what its
-/// caption names, from one exponent to the range edges and the semantics
-/// marker, and is rejected:
+/// The second-order constant and the tagged first-order constant are read.
+/// Each rejection after them varies what its caption names, from one exponent
+/// to the range edges and the semantics marker:
 ///
 /// ```
 /// # use aequitas::dimension::{BaseSemantics, Dimension};
@@ -42,6 +51,37 @@ use typenum::{Integer, IsGreater, IsLessOrEqual, N1, N3, N2147483647, P214748364
 /// # use typenum::{N1, P3, Z0};
 /// type SecondOrder = Dimension<P3, Z0, N1, Z0, Z0, N1, Z0, BaseSemantics>;
 /// assert_eq!(<SecondOrder as RateConstantDimension>::ORDER, 2);
+/// ```
+///
+/// ```
+/// # use aequitas::dimension::{Dimension, FirstOrderRateConstantSemantics};
+/// # use prometheus::rate::RateConstantDimension;
+/// # use typenum::{N1, Z0};
+/// type FirstOrder =
+///     Dimension<Z0, Z0, N1, Z0, Z0, Z0, Z0, FirstOrderRateConstantSemantics>;
+/// assert_eq!(<FirstOrder as RateConstantDimension>::ORDER, 1);
+/// ```
+///
+/// Untagged reciprocal time, the dimension of a frequency, is not order 1.
+/// The `BaseSemantics` impl matches the exponents and then rejects amount
+/// exponent 0, which rustc reports as `E0271`:
+///
+/// ```compile_fail,E0271
+/// # use aequitas::dimension::{BaseSemantics, Dimension};
+/// # use prometheus::rate::RateConstantDimension;
+/// # use typenum::{N1, Z0};
+/// # fn needs<D: RateConstantDimension>() {}
+/// needs::<Dimension<Z0, Z0, N1, Z0, Z0, Z0, Z0, BaseSemantics>>();
+/// ```
+///
+/// A nuclear decay constant has the same exponents under another marker:
+///
+/// ```compile_fail,E0277
+/// # use aequitas::dimension::{DecayConstantSemantics, Dimension};
+/// # use prometheus::rate::RateConstantDimension;
+/// # use typenum::{N1, Z0};
+/// # fn needs<D: RateConstantDimension>() {}
+/// needs::<Dimension<Z0, Z0, N1, Z0, Z0, Z0, Z0, DecayConstantSemantics>>();
 /// ```
 ///
 /// Length `m²` where order 2 needs `m³`:
@@ -166,7 +206,8 @@ where
     N: Integer
         + Mul<N3, Output = L>
         + IsGreater<AmountExponentFloor, Output = True>
-        + IsLessOrEqual<AmountExponentCeiling, Output = True>,
+        + IsLessOrEqual<AmountExponentCeiling, Output = True>
+        + IsEqual<Z0, Output = False>,
 {
 }
 
@@ -176,9 +217,23 @@ where
     N: Integer
         + Mul<N3, Output = L>
         + IsGreater<AmountExponentFloor, Output = True>
-        + IsLessOrEqual<AmountExponentCeiling, Output = True>,
+        + IsLessOrEqual<AmountExponentCeiling, Output = True>
+        + IsEqual<Z0, Output = False>,
 {
     const ORDER: i32 = 1 - N::I32;
+}
+
+// Order 1 is aequitas `FirstOrderRateConstant`, not untagged reciprocal time.
+// `Frequency` is that untagged dimension, and so is shear rate while aequitas
+// leaves the two as one type.
+// TODO(aequitas#231): when `ShearRate` gains `ShearRateSemantics`, do not
+// admit that marker here. Untagged s⁻¹ is already rejected by the impl above.
+impl sealed::Sealed for Dimension<Z0, Z0, N1, Z0, Z0, Z0, Z0, FirstOrderRateConstantSemantics> {}
+
+impl RateConstantDimension
+    for Dimension<Z0, Z0, N1, Z0, Z0, Z0, Z0, FirstOrderRateConstantSemantics>
+{
+    const ORDER: i32 = 1;
 }
 
 #[cfg(test)]

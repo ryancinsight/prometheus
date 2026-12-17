@@ -7,7 +7,11 @@
 ## PROMETHEUS-STABLE-QUALIFICATION — prometheus stable-release qualification [patch] — todo
 - priority: verification; milestone: M-rate-typing; basis: `b98d17547cd3`.
 - Outcome: Enforce rate-constant dimensions at the reaction boundary. Follow the [release scope](docs/adr/0003-release-scope-1-0.md) and `M-rate-typing`. Planning targets for `prometheus-kinetics` are 0.3.0 for rate typing, 0.4.0 for oracle hardening, 0.5.0 for board hygiene, then 1.0.0. Verification alone can advance the current version. Use Horae Time 0.7.0 for the [verified downstream contract](gap_audit.md#verified-downstream-provider-migration).
-- Current manifest `prometheus-kinetics 0.2.0`. Target 1.0.0.
+- Current manifest `prometheus-kinetics 0.3.0`. Target 1.0.0. The 0.3.0
+  archive adopts aequitas `FirstOrderRateConstant`, named reactants, and
+  molar-mass residuals (`docs/migration.md`). The `M-rate-typing` exit below
+  is the earlier order check, already enforced in 0.2.0, and stays open until
+  that milestone is closed on its own terms.
 - [ ] [arch] Confirm the independent release-ladder review and the error contract for rate order before changing the public API. Document the pre-1.0 caller migration.
 - [ ] [minor] Exercise mass_action_rate and ReactionNetwork::evaluate with matching and mismatched rate dimensions. Verify the expected rate, exact conservation for an analytically balanced system and the specified rejection.
 - [ ] [major] Finish oracle hardening and the no-default-feature test targets. Verify first-publication package identity and an independent consumer before stable release qualification.

@@ -7,6 +7,7 @@
 //! on. `k` is therefore a *typed* aequitas quantity, never a bare scalar, and
 //! its dimension is checked against the reaction's total order
 //! ([ADR 0002]; atlas ADR 0058): a temperature cannot be passed where a rate
+//! constant is meant, a frequency cannot be passed where a first-order
 //! constant is meant, and a first-order constant cannot drive a second-order
 //! reaction.
 //!
@@ -16,38 +17,78 @@
 //! [ADR 0002]: https://github.com/ryancinsight/prometheus/blob/main/docs/adr/0002-rate-constant-typing.md
 
 use aequitas::Quantity;
-use aequitas::dimension::DivideDimension;
-use aequitas::systems::si::dimensions::{
-    MolarConcentration as MolarConcentrationDim, ReciprocalTime as ReciprocalTimeDim,
-};
-use aequitas::systems::si::quantities::{MolarConcentration, ReactionRate, ReciprocalTime};
+use aequitas::systems::si::quantities::{MolarConcentration, ReactionRate};
 use eunomia::RealField;
 
 mod dimension;
 
 pub use dimension::RateConstantDimension;
 
+/// Second-order rate-constant dimension, aequitas `SecondOrderRateCoefficient`.
+///
+/// `m³·mol⁻¹·s⁻¹` with [`BaseSemantics`](aequitas::dimension::BaseSemantics),
+/// the same dimension `ReactionRate / MolarConcentration²` derives.
+pub use aequitas::systems::si::dimensions::SecondOrderRateCoefficient as SecondOrderConstantDimension;
+/// Third-order rate-constant dimension, aequitas `ThirdOrderRateCoefficient`.
+///
+/// `m⁶·mol⁻²·s⁻¹` with [`BaseSemantics`](aequitas::dimension::BaseSemantics).
+pub use aequitas::systems::si::dimensions::ThirdOrderRateCoefficient as ThirdOrderConstantDimension;
+
 /// A reaction order: the non-negative integer exponent on one species
 /// concentration in the mass-action product.
-pub type Order = u32;
+///
+/// The newtype is the same size as `u32`. It is not a species index, so a
+/// network reactant cannot swap the two integers. The mass-action kernel
+/// reads [`Order::get`] once per reactant and exponentiates that raw integer.
+#[repr(transparent)]
+#[must_use]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Order(u32);
 
-/// Second-order rate-constant dimension: `ReactionRate / MolarConcentration²`,
-/// composed as `(ReactionRate / MolarConcentration) / MolarConcentration`
-/// (the intermediate is `ReciprocalTime`), which needs only the dimension
-/// algebra aequitas already exports.
-pub type SecondOrderConstantDimension =
-    <ReciprocalTimeDim as DivideDimension<MolarConcentrationDim>>::Output;
+impl Order {
+    /// Exponent zero: the species is absent from the product.
+    pub const ZERO: Self = Self(0);
 
-/// Third-order rate-constant dimension: `ReactionRate / MolarConcentration³`.
-pub type ThirdOrderConstantDimension =
-    <SecondOrderConstantDimension as DivideDimension<MolarConcentrationDim>>::Output;
+    /// Exponent `exponent`.
+    pub const fn new(exponent: u32) -> Self {
+        Self(exponent)
+    }
+
+    /// The exponent as a `u32`.
+    #[must_use]
+    pub const fn get(self) -> u32 {
+        self.0
+    }
+}
+
+impl From<u32> for Order {
+    #[inline]
+    fn from(exponent: u32) -> Self {
+        Self::new(exponent)
+    }
+}
 
 /// First-order rate constant, in s⁻¹.
-pub type FirstOrderConstant<T> = ReciprocalTime<T>;
+///
+/// This is aequitas [`FirstOrderRateConstant`](aequitas::systems::si::quantities::FirstOrderRateConstant).
+/// Untagged reciprocal time is also a [`Frequency`](aequitas::systems::si::quantities::Frequency),
+/// so it is not a first-order constant. A nuclear
+/// [`DecayConstant`](aequitas::systems::si::quantities::DecayConstant) converts
+/// only through [`FirstOrderRateConstant::from_decay_constant`](aequitas::systems::si::quantities::FirstOrderRateConstant::from_decay_constant).
+///
+/// Aequitas multiplication and division drop the semantic marker, so
+/// `ReactionRate / MolarConcentration` is untagged reciprocal time and does
+/// not implement [`RateConstantDimension`]. Build this constant with
+/// `from_base` or `from_unit` (`PerSecond`, `PerMinute`, `PerHour`).
+pub type FirstOrderConstant<T> = aequitas::systems::si::quantities::FirstOrderRateConstant<T>;
 /// Second-order rate constant, in m³·mol⁻¹·s⁻¹.
-pub type SecondOrderConstant<T> = Quantity<T, SecondOrderConstantDimension>;
+///
+/// This is aequitas [`SecondOrderRateCoefficient`](aequitas::systems::si::quantities::SecondOrderRateCoefficient).
+pub type SecondOrderConstant<T> = aequitas::systems::si::quantities::SecondOrderRateCoefficient<T>;
 /// Third-order rate constant, in m⁶·mol⁻²·s⁻¹.
-pub type ThirdOrderConstant<T> = Quantity<T, ThirdOrderConstantDimension>;
+///
+/// This is aequitas [`ThirdOrderRateCoefficient`](aequitas::systems::si::quantities::ThirdOrderRateCoefficient).
+pub type ThirdOrderConstant<T> = aequitas::systems::si::quantities::ThirdOrderRateCoefficient<T>;
 
 /// A rate constant was dimensioned for an overall order that differs from the
 /// sum of the reactant orders.
@@ -109,10 +150,9 @@ impl<T: Copy> RateConstant<T> {
     /// # Examples
     ///
     /// ```
-    /// use aequitas::systems::si::quantities::ReciprocalTime;
-    /// use prometheus::rate::RateConstant;
+    /// use prometheus::rate::{FirstOrderConstant, RateConstant};
     ///
-    /// let k = RateConstant::from(ReciprocalTime::from_base(0.5_f64));
+    /// let k = RateConstant::from(FirstOrderConstant::from_base(0.5_f64));
     /// assert_eq!(k.order(), 1);
     /// assert_eq!(k.base().to_bits(), 0.5_f64.to_bits());
     /// ```
@@ -135,7 +175,7 @@ impl<T, D: RateConstantDimension> From<Quantity<T, D>> for RateConstant<T> {
 ///
 /// Its own function so the saturation edges are tested at the step: a sum
 /// reaches `u64::MAX` only past `2³²` orders.
-fn accumulate_order(total: u64, order: Order) -> u64 {
+fn accumulate_order(total: u64, order: u32) -> u64 {
     total.saturating_add(u64::from(order))
 }
 
@@ -145,7 +185,7 @@ fn accumulate_order(total: u64, order: Order) -> u64 {
 /// declared order equals no sum.
 pub(crate) fn check_order(
     declared: i32,
-    reactant_orders: impl IntoIterator<Item = Order>,
+    reactant_orders: impl IntoIterator<Item = u32>,
 ) -> Result<(), RateOrderMismatch> {
     let reactant_order = reactant_orders.into_iter().fold(0_u64, accumulate_order);
     if u64::try_from(declared).is_ok_and(|declared| declared == reactant_order) {
@@ -180,13 +220,13 @@ pub(crate) fn check_order(
 /// # Examples
 ///
 /// ```
-/// use aequitas::systems::si::quantities::{MolarConcentration, ReactionRate, ReciprocalTime};
-/// use prometheus::rate::mass_action_rate;
+/// use aequitas::systems::si::quantities::{MolarConcentration, ReactionRate};
+/// use prometheus::rate::{FirstOrderConstant, Order, mass_action_rate};
 ///
 /// // First order: A -> B, rate = k·c_A with k in s⁻¹.
-/// let k = ReciprocalTime::from_base(0.5);
+/// let k = FirstOrderConstant::from_base(0.5);
 /// let c = MolarConcentration::from_base(2.0);
-/// let rate: ReactionRate<f64> = mass_action_rate(k, &[(1, c)])?;
+/// let rate: ReactionRate<f64> = mass_action_rate(k, &[(Order::new(1), c)])?;
 /// assert_eq!(*rate.as_base(), 1.0);
 /// # Ok::<(), prometheus::rate::RateOrderMismatch>(())
 /// ```
@@ -194,27 +234,46 @@ pub(crate) fn check_order(
 /// A first-order constant cannot drive a second-order reaction:
 ///
 /// ```
-/// use aequitas::systems::si::quantities::{MolarConcentration, ReciprocalTime};
-/// use prometheus::rate::{RateOrderMismatch, mass_action_rate};
+/// use aequitas::systems::si::quantities::MolarConcentration;
+/// use prometheus::rate::{FirstOrderConstant, Order, RateOrderMismatch, mass_action_rate};
 ///
-/// let k = ReciprocalTime::from_base(0.5);
+/// let k = FirstOrderConstant::from_base(0.5);
 /// let c = MolarConcentration::from_base(2.0);
 /// assert!(matches!(
-///     mass_action_rate(k, &[(2, c)]),
+///     mass_action_rate(k, &[(Order::new(2), c)]),
 ///     Err(RateOrderMismatch { coefficient_order: 1, reactant_order: 2 }),
 /// ));
 /// ```
 ///
 /// A quantity that is no rate constant does not compile, where the
-/// first-order constant above does:
+/// first-order constant above does. A duration, an acoustic frequency, and a
+/// nuclear decay constant are three such quantities:
 ///
-/// ```compile_fail
+/// ```compile_fail,E0277
 /// use aequitas::systems::si::quantities::{MolarConcentration, Time};
-/// use prometheus::rate::mass_action_rate;
+/// use prometheus::rate::{Order, mass_action_rate};
 ///
 /// let not_a_constant = Time::from_base(0.5);
 /// let c = MolarConcentration::from_base(2.0);
-/// let _ = mass_action_rate(not_a_constant, &[(1, c)]);
+/// let _ = mass_action_rate(not_a_constant, &[(Order::new(1), c)]);
+/// ```
+///
+/// ```compile_fail,E0271
+/// use aequitas::systems::si::quantities::{Frequency, MolarConcentration};
+/// use prometheus::rate::{Order, mass_action_rate};
+///
+/// let drive = Frequency::from_base(20.0e3);
+/// let c = MolarConcentration::from_base(1.0);
+/// let _ = mass_action_rate(drive, &[(Order::new(1), c)]);
+/// ```
+///
+/// ```compile_fail,E0277
+/// use aequitas::systems::si::quantities::{DecayConstant, MolarConcentration};
+/// use prometheus::rate::{Order, mass_action_rate};
+///
+/// let lambda = DecayConstant::from_base(0.5);
+/// let c = MolarConcentration::from_base(1.0);
+/// let _ = mass_action_rate(lambda, &[(Order::new(1), c)]);
 /// ```
 pub fn mass_action_rate<T, D>(
     coefficient: Quantity<T, D>,
@@ -224,12 +283,12 @@ where
     T: RealField,
     D: RateConstantDimension,
 {
-    check_order(D::ORDER, reactants.iter().map(|(order, _)| *order))?;
+    check_order(D::ORDER, reactants.iter().map(|(order, _)| order.get()))?;
     let factor = mass_action_product(
         *coefficient.as_base(),
         reactants
             .iter()
-            .map(|(order, concentration)| (*concentration.as_base(), *order)),
+            .map(|(order, concentration)| (*concentration.as_base(), order.get())),
     );
     Ok(ReactionRate::from_base(factor))
 }
@@ -237,23 +296,25 @@ where
 /// First-order mass-action rate: `r = k·c`, with the result dimension derived
 /// by aequitas multiplication rather than asserted.
 ///
-/// `ReciprocalTime × MolarConcentration` is exactly `ReactionRate`, so this
-/// binding compiles only when both arguments carry those dimensions — a
-/// temperature or a wrong-order constant is a compile error, the typed
-/// counterpart of the molar-mass oracle.
+/// `FirstOrderConstant × MolarConcentration` is exactly `ReactionRate`.
+/// Aequitas multiplication normalizes the semantic marker, and the tagged
+/// first-order constant times a molar concentration is the untagged reaction
+/// rate, so this binding compiles only for those two dimensions. A frequency,
+/// a temperature, or a wrong-order constant is a compile error.
 ///
 /// # Examples
 ///
 /// ```
-/// use aequitas::systems::si::quantities::{MolarConcentration, ReactionRate, ReciprocalTime};
-/// use prometheus::rate::first_order_rate;
+/// use aequitas::systems::si::quantities::{MolarConcentration, ReactionRate};
+/// use prometheus::rate::{FirstOrderConstant, first_order_rate};
 ///
-/// let k = ReciprocalTime::from_base(0.5);
+/// let k = FirstOrderConstant::from_base(0.5);
 /// let c = MolarConcentration::from_base(2.0);
 /// let rate: ReactionRate<f64> = first_order_rate(k, c);
+/// assert_eq!(*rate.as_base(), 1.0);
 /// ```
 pub fn first_order_rate<T: RealField>(
-    coefficient: ReciprocalTime<T>,
+    coefficient: FirstOrderConstant<T>,
     concentration: MolarConcentration<T>,
 ) -> ReactionRate<T> {
     coefficient * concentration
@@ -276,7 +337,7 @@ pub fn first_order_rate<T: RealField>(
 pub(crate) fn mass_action_product<T, I>(coefficient: T, terms: I) -> T
 where
     T: RealField,
-    I: IntoIterator<Item = (T, Order)>,
+    I: IntoIterator<Item = (T, u32)>,
 {
     terms.into_iter().fold(coefficient, |acc, (base, order)| {
         acc * reaction_power(base, order)
@@ -299,7 +360,7 @@ where
 /// `m·u = 1` and negative above it, so no bound exists for `m·u ≥ 1`: at
 /// `f32`, `u = 2⁻²⁴` excludes every order above `2²⁴`.
 #[inline]
-fn reaction_power<T: RealField>(base: T, order: Order) -> T {
+fn reaction_power<T: RealField>(base: T, order: u32) -> T {
     if let Ok(exponent) = i32::try_from(order) {
         T::powi(base, exponent)
     } else {
