@@ -19,25 +19,47 @@ use core::any::type_name;
 use core::fmt::Debug;
 
 use aequitas::Quantity;
-use aequitas::dimension::{BaseSemantics, Dimension};
-use aequitas::systems::si::quantities::{MolarConcentration, ReactionRate, ReciprocalTime, Time};
-use eunomia::RealField;
+use aequitas::dimension::{BaseSemantics, Dimension, DivideDimension};
+use aequitas::systems::si::dimensions::{
+    MolarConcentration as MolarConcentrationDim, ReciprocalTime as ReciprocalTimeDim,
+};
+use aequitas::systems::si::quantities::{
+    DecayConstant, FirstOrderRateConstant, MolarConcentration, MolarEnergy, ReactionRate,
+    SecondOrderRateCoefficient, ThirdOrderRateCoefficient, Time,
+};
+use aequitas::systems::si::units::{PerHour, PerMinute, PerSecond};
+use eunomia::{RealField, UnitScalar};
 use horae::system::ExplicitSystem;
 use horae::time::Instant;
 use prometheus::rate::{
-    FirstOrderConstant, RateConstant, RateOrderMismatch, SecondOrderConstant, ThirdOrderConstant,
-    first_order_rate, mass_action_rate,
+    FirstOrderConstant, Order, RateConstant, RateOrderMismatch, SecondOrderConstant,
+    ThirdOrderConstant, first_order_rate, mass_action_rate,
 };
-use prometheus::{InvalidNetwork, ReactionNetwork, StoichiometricMatrix};
+use prometheus::{
+    InvalidNetwork, Reactant, ReactionNetwork, SpeciesIndex, StateDimensionMismatch,
+    StoichiometricMatrix, heat_release,
+};
 use typenum::{N1, N3, N6, N2147483647, P1, P2, P9, P2147483647, Prod, Sum, Z0};
 
 /// Order 4: `mol⁻³·m⁹·s⁻¹`.
 type FourthOrder = Quantity<f64, Dimension<P9, Z0, N1, Z0, Z0, N3, Z0>>;
 /// Order -1: `mol²·m⁻⁶·s⁻¹`, an order no reaction has.
 type NegativeOrder = Quantity<f64, Dimension<N6, Z0, N1, Z0, Z0, P2, Z0>>;
+/// `ReciprocalTime / MolarConcentration`, the derived second-order dimension.
+type DerivedSecond = <ReciprocalTimeDim as DivideDimension<MolarConcentrationDim>>::Output;
+/// That dimension divided by molar concentration once more: third order.
+type DerivedThird = <DerivedSecond as DivideDimension<MolarConcentrationDim>>::Output;
 
 fn conc<T: RealField>(value: f64) -> MolarConcentration<T> {
     MolarConcentration::from_base(T::from_f64(value))
+}
+
+fn term<T: RealField>(order: u32, value: f64) -> (Order, MolarConcentration<T>) {
+    (Order::new(order), conc(value))
+}
+
+fn reactant(species: usize, order: u32) -> Reactant {
+    Reactant::new(SpeciesIndex::new(species), Order::new(order))
 }
 
 fn assert_exact<T: RealField + Debug>(rate: ReactionRate<T>, expected: f64) {
@@ -55,31 +77,31 @@ fn closed_forms<T: RealField + Debug>() {
     assert_exact(zeroth.expect("order 0 constant, no reactants"), 3.5);
 
     // A -> B: rate = k·c_A, k in s⁻¹; the typed form agrees with the general one.
-    let k1: FirstOrderConstant<T> = ReciprocalTime::from_base(T::from_f64(0.5));
+    let k1 = FirstOrderConstant::from_base(T::from_f64(0.5));
     assert_exact(first_order_rate(k1, conc(2.0)), 1.0);
     assert_exact(
-        mass_action_rate(k1, &[(1, conc(2.0))]).expect("order 1 constant, order 1 sum"),
+        mass_action_rate(k1, &[term(1, 2.0)]).expect("order 1 constant, order 1 sum"),
         1.0,
     );
 
     // 2 A -> B: rate = k·c_A², k in m³·mol⁻¹·s⁻¹.
     let k2: SecondOrderConstant<T> = Quantity::from_base(T::from_f64(0.25));
     assert_exact(
-        mass_action_rate(k2, &[(2, conc(3.0))]).expect("order 2 constant, order 2 sum"),
+        mass_action_rate(k2, &[term(2, 3.0)]).expect("order 2 constant, order 2 sum"),
         2.25,
     );
 
     // A + B -> C: orders 1 + 1 sum to 2, rate = k·c_A·c_B.
     let k2: SecondOrderConstant<T> = Quantity::from_base(T::from_f64(0.125));
     assert_exact(
-        mass_action_rate(k2, &[(1, conc(2.0)), (1, conc(5.0))]).expect("1 + 1 = 2"),
+        mass_action_rate(k2, &[term(1, 2.0), term(1, 5.0)]).expect("1 + 1 = 2"),
         1.25,
     );
 
     // 3 A -> B: rate = k·c_A³, k in m⁶·mol⁻²·s⁻¹.
     let k3: ThirdOrderConstant<T> = Quantity::from_base(T::from_f64(0.5));
     assert_exact(
-        mass_action_rate(k3, &[(3, conc(2.0))]).expect("order 3 constant, order 3 sum"),
+        mass_action_rate(k3, &[term(3, 2.0)]).expect("order 3 constant, order 3 sum"),
         4.0,
     );
 }
@@ -92,8 +114,7 @@ fn mass_action_rate_matches_closed_forms_at_every_scalar() {
 
 /// A mismatch is reported in both directions with both orders.
 fn mismatches<T: RealField + Debug>() {
-    let c = conc::<T>(2.0);
-    let first: FirstOrderConstant<T> = ReciprocalTime::from_base(T::ONE);
+    let first = FirstOrderConstant::from_base(T::ONE);
     let second: SecondOrderConstant<T> = Quantity::from_base(T::ONE);
     let third: ThirdOrderConstant<T> = Quantity::from_base(T::ONE);
     let zeroth = ReactionRate::from_base(T::ONE);
@@ -104,17 +125,26 @@ fn mismatches<T: RealField + Debug>() {
         })
     };
 
-    assert_eq!(mass_action_rate(first, &[(2, c)]).err(), mismatch(1, 2));
-    assert_eq!(mass_action_rate(second, &[(1, c)]).err(), mismatch(2, 1));
-    assert_eq!(mass_action_rate(first, &[]).err(), mismatch(1, 0));
-    assert_eq!(mass_action_rate(zeroth, &[(1, c)]).err(), mismatch(0, 1));
     assert_eq!(
-        mass_action_rate(third, &[(1, c), (1, c)]).err(),
+        mass_action_rate(first, &[term(2, 2.0)]).err(),
+        mismatch(1, 2)
+    );
+    assert_eq!(
+        mass_action_rate(second, &[term(1, 2.0)]).err(),
+        mismatch(2, 1)
+    );
+    assert_eq!(mass_action_rate(first, &[]).err(), mismatch(1, 0));
+    assert_eq!(
+        mass_action_rate(zeroth, &[term(1, 2.0)]).err(),
+        mismatch(0, 1)
+    );
+    assert_eq!(
+        mass_action_rate(third, &[term(1, 2.0), term(1, 2.0)]).err(),
         mismatch(3, 2)
     );
     // The reactant sum is formed in `u64`: two `u32::MAX` orders do not wrap.
     assert_eq!(
-        mass_action_rate(second, &[(u32::MAX, c), (u32::MAX, c)]).err(),
+        mass_action_rate(second, &[term(u32::MAX, 2.0), term(u32::MAX, 2.0)]).err(),
         mismatch(2, 2 * u64::from(u32::MAX))
     );
 }
@@ -184,7 +214,7 @@ fn network_derivatives<T: RealField + Debug>() {
         matrix(2, &[(0, 0, -1.0), (1, 0, 1.0)]),
         vec![(
             FirstOrderConstant::from_base(T::from_f64(0.5)).into(),
-            vec![(0, 1)],
+            vec![reactant(0, 1)],
         )],
     )
     .expect("order 1 constant, order 1 reactants");
@@ -198,7 +228,7 @@ fn network_derivatives<T: RealField + Debug>() {
         matrix(2, &[(0, 0, -2.0), (1, 0, 1.0)]),
         vec![(
             SecondOrderConstant::from_base(T::from_f64(0.25)).into(),
-            vec![(0, 2)],
+            vec![reactant(0, 2)],
         )],
     )
     .expect("order 2 constant, order 2 reactants");
@@ -234,10 +264,19 @@ fn network_rejects_wrong_orders<T: RealField>() {
 
     let low = ReactionNetwork::new(
         nu(),
-        vec![(second(), vec![(0, 1)]), (second(), vec![(0, 2)])],
+        vec![
+            (second(), vec![reactant(0, 1)]),
+            (second(), vec![reactant(0, 2)]),
+        ],
     );
     assert_eq!(low.err(), mismatch(0, 2, 1), "{}", type_name::<T>());
-    let high = ReactionNetwork::new(nu(), vec![(first(), vec![(0, 1)]), (first(), vec![(0, 2)])]);
+    let high = ReactionNetwork::new(
+        nu(),
+        vec![
+            (first(), vec![reactant(0, 1)]),
+            (first(), vec![reactant(0, 2)]),
+        ],
+    );
     assert_eq!(high.err(), mismatch(1, 1, 2), "{}", type_name::<T>());
 }
 
@@ -256,7 +295,7 @@ fn network_rate_constant_values<T: RealField + Debug>() {
             matrix::<T>(1, &[(0, 0, -1.0)]),
             vec![(
                 FirstOrderConstant::from_base(T::from_f64(value)).into(),
-                vec![(0, 1)],
+                vec![reactant(0, 1)],
             )],
         )
     };
@@ -302,13 +341,13 @@ type AtHighest =
 fn the_order_check_holds_at_the_amount_exponent_range_edges() {
     // The greatest order drives a reaction of that order end to end.
     let k: Quantity<f64, AtLowest> = Quantity::from_base(2.0);
-    let rate = mass_action_rate(k, &[(2_147_483_647, conc(1.0))]).expect("order i32::MAX");
+    let rate = mass_action_rate(k, &[term(2_147_483_647, 1.0)]).expect("order i32::MAX");
     assert_exact(rate, 2.0);
 
     // The least order, `i32::MIN + 2`, is no reaction's order: it equals no sum.
     let k: Quantity<f64, AtHighest> = Quantity::from_base(2.0);
     assert_eq!(
-        mass_action_rate(k, &[(1, conc(1.0))]).err(),
+        mass_action_rate(k, &[term(1, 1.0)]).err(),
         Some(RateOrderMismatch {
             coefficient_order: i32::MIN + 2,
             reactant_order: 1,
@@ -403,5 +442,150 @@ fn order_mismatch_displays_its_reaction_and_both_orders() {
     assert_eq!(
         common::error_text(&order_mismatch(11, 3, 4)),
         "reaction 11: rate constant of order 3 cannot drive a reaction of order 4"
+    );
+}
+
+/// `PerMinute` and `PerHour` are aequitas scales. 30 min⁻¹ and 1800 h⁻¹ are
+/// both exactly 0.5 s⁻¹, and that value drives the same first-order rate as
+/// `from_base(0.5)`.
+fn named_units_match_the_base_rate<T>()
+where
+    T: RealField + UnitScalar + Debug,
+{
+    let from_base = FirstOrderConstant::from_base(T::from_f64(0.5));
+    let per_second = FirstOrderConstant::from_unit::<PerSecond>(T::from_f64(0.5));
+    let per_minute = FirstOrderConstant::from_unit::<PerMinute>(T::from_f64(30.0));
+    let per_hour = FirstOrderConstant::from_unit::<PerHour>(T::from_f64(1800.0));
+    assert_eq!(*per_second.as_base(), *from_base.as_base());
+    assert_eq!(*per_minute.as_base(), *from_base.as_base());
+    assert_eq!(*per_hour.as_base(), *from_base.as_base());
+
+    let expected = mass_action_rate(from_base, &[term(1, 2.0)]).expect("order 1");
+    for coefficient in [per_second, per_minute, per_hour] {
+        let rate = mass_action_rate(coefficient, &[term(1, 2.0)]).expect("order 1");
+        assert_eq!(*rate.as_base(), *expected.as_base(), "{}", type_name::<T>());
+    }
+}
+
+#[test]
+fn first_order_units_match_the_base_constant_at_every_scalar() {
+    named_units_match_the_base_rate::<f32>();
+    named_units_match_the_base_rate::<f64>();
+}
+
+#[test]
+fn decay_constant_bridge_preserves_the_first_order_rate() {
+    let lambda = DecayConstant::from_base(0.5_f64);
+    let k = FirstOrderConstant::from_decay_constant(lambda);
+    assert_eq!(k.as_base().to_bits(), 0.5_f64.to_bits());
+    let rate = mass_action_rate(k, &[term::<f64>(1, 2.0)]).expect("order 1");
+    assert_eq!(rate.as_base().to_bits(), 1.0_f64.to_bits());
+    assert_eq!(
+        first_order_rate(k, conc(2.0)).as_base().to_bits(),
+        rate.as_base().to_bits()
+    );
+}
+
+#[test]
+fn rate_constant_aliases_are_the_aequitas_quantities() {
+    let first = FirstOrderConstant::from_base(1.0_f64);
+    let _: FirstOrderRateConstant<f64> = first;
+
+    let second = SecondOrderConstant::from_base(1.0_f64);
+    let _: SecondOrderRateCoefficient<f64> = second;
+    // `ReciprocalTime / MolarConcentration` is that same untagged dimension.
+    let derived: Quantity<f64, DerivedSecond> = Quantity::from_base(1.0);
+    let _: SecondOrderConstant<f64> = derived;
+
+    let third = ThirdOrderConstant::from_base(1.0_f64);
+    let _: ThirdOrderRateCoefficient<f64> = third;
+    let derived_third: Quantity<f64, DerivedThird> = Quantity::from_base(1.0);
+    let _: ThirdOrderConstant<f64> = derived_third;
+}
+
+#[test]
+fn order_and_species_index_have_the_integer_layout() {
+    assert_eq!(core::mem::size_of::<Order>(), core::mem::size_of::<u32>());
+    assert_eq!(core::mem::align_of::<Order>(), core::mem::align_of::<u32>());
+    assert_eq!(
+        core::mem::size_of::<SpeciesIndex>(),
+        core::mem::size_of::<usize>()
+    );
+    assert_eq!(
+        core::mem::align_of::<SpeciesIndex>(),
+        core::mem::align_of::<usize>()
+    );
+}
+
+/// The issue's swapped-tuple case, built the intended way. State
+/// `[5, 2, 3, 7]`, third-order constant 1, reactants (species 0, order 1) and
+/// (species 3, order 2): rate = 5·7² = 245, and A → D gives derivative
+/// `[-245, 0, 0, 245]`.
+#[test]
+fn named_reactants_match_the_mass_action_rate_and_heat_release() {
+    let nu = StoichiometricMatrix::<f64>::try_from_entries(4, 1, [(0, 0, -1.0), (3, 0, 1.0)])
+        .expect("in-range");
+    let network = ReactionNetwork::new(
+        nu,
+        vec![(
+            ThirdOrderConstant::from_base(1.0).into(),
+            vec![reactant(0, 1), reactant(3, 2)],
+        )],
+    )
+    .expect("orders 1 + 2 = 3");
+
+    let state = [5.0, 2.0, 3.0, 7.0];
+    let time = Instant::new(Time::from_base(0.0)).expect("finite start");
+    let mut derivative = [0.0; 4];
+    network
+        .evaluate(time, &state, &mut derivative)
+        .expect("dimensions match");
+    let expected = [-245.0_f64, 0.0, 0.0, 245.0];
+    for (actual, expected) in derivative.into_iter().zip(expected) {
+        assert_eq!(actual.to_bits(), expected.to_bits());
+    }
+
+    let concentrations = state.map(MolarConcentration::from_base);
+    let mut rates = [ReactionRate::from_base(0.0)];
+    network
+        .reaction_rates(&concentrations, &mut rates)
+        .expect("dimensions match");
+    let direct = mass_action_rate(
+        ThirdOrderConstant::<f64>::from_base(1.0),
+        &[term::<f64>(1, 5.0), term::<f64>(2, 7.0)],
+    )
+    .expect("order 3");
+    assert_eq!(rates[0].as_base().to_bits(), 245.0_f64.to_bits());
+    assert_eq!(direct.as_base().to_bits(), 245.0_f64.to_bits());
+
+    let heat = heat_release(&rates, &[MolarEnergy::from_base(-4.0)]).expect("one reaction");
+    // 245 · (−4) = −980, exact in binary64.
+    assert_eq!(heat.as_base().to_bits(), (-980.0_f64).to_bits());
+}
+
+#[test]
+fn reaction_rates_reject_a_misshaped_buffer() {
+    let nu = matrix::<f64>(1, &[(0, 0, -1.0)]);
+    let network = ReactionNetwork::new(
+        nu,
+        vec![(
+            FirstOrderConstant::from_base(1.0).into(),
+            vec![reactant(0, 1)],
+        )],
+    )
+    .expect("valid");
+    let state = [
+        MolarConcentration::from_base(1.0),
+        MolarConcentration::from_base(0.0),
+    ];
+    let mut rates = [ReactionRate::from_base(0.0)];
+    assert_eq!(
+        network.reaction_rates(&state, &mut rates),
+        Err(StateDimensionMismatch {
+            n_species: 1,
+            state: 2,
+            output: 1,
+            expected_output: 1,
+        })
     );
 }

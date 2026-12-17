@@ -7,7 +7,9 @@
 
 pub mod common;
 
-use aequitas::systems::si::quantities::{AmountOfSubstance, Mass, MolarConcentration};
+use aequitas::systems::si::quantities::{
+    AmountOfSubstance, Mass, MolarConcentration, MolarMass as AequitasMolarMass,
+};
 use prometheus::{Concentration, InvalidConcentration, MolarMass, NonPositiveMolarMass, Species};
 
 #[test]
@@ -22,6 +24,13 @@ fn molar_mass_times_amount_is_mass() {
     let mass: Mass<f64> = water.molar_mass() * amount;
 
     common::assert_close(*mass.as_base(), 0.036);
+
+    // The prometheus name is the aequitas quantity, not a local duplicate.
+    let same: AequitasMolarMass<f64> = water.molar_mass();
+    assert_eq!(
+        same.as_base().to_bits(),
+        water.molar_mass().as_base().to_bits()
+    );
 }
 
 #[test]

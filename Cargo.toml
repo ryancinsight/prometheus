@@ -3,7 +3,7 @@
 # publishes as `prometheus-kinetics` while the library keeps its `prometheus`
 # module path — the same convention `proteus-mat` and `gaia-mesh` follow.
 name = "prometheus-kinetics"
-version = "0.2.0"
+version = "0.3.0"
 edition = "2024"
 rust-version = "1.95"
 authors = ["Ryan Clanton <ryanclanton@outlook.com>"]

@@ -4,6 +4,36 @@ All notable changes are documented here, following a keep-a-changelog shape.
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-17
+
+### Added
+
+- `ReactionNetwork::reaction_rates` writes each reaction's mass-action rate
+  into a caller-owned `[ReactionRate<T>]`, the vector `heat_release` consumes.
+  It shares the mass-action product with `evaluate`. `n_reactions` reports the
+  length of that buffer.
+- `Order` and `SpeciesIndex` newtypes, and `Reactant { species, order }`, so a
+  reactant cannot swap its species and its order.
+
+### Changed
+
+- [major] `FirstOrderConstant<T>` is aequitas `FirstOrderRateConstant<T>`. An
+  untagged reciprocal time, which is also a `Frequency`, is not a first-order
+  rate constant, and neither is a `DecayConstant` (use
+  `FirstOrderConstant::from_decay_constant`). Orders other than 1 stay
+  `BaseSemantics`. `SecondOrderConstant` and `ThirdOrderConstant` are the
+  aequitas `SecondOrderRateCoefficient` and `ThirdOrderRateCoefficient`, the
+  same types as the dimensions previously derived here. `mass_action_rate`
+  takes `(Order, MolarConcentration<T>)`. See
+  [ADR 0002](docs/adr/0002-rate-constant-typing.md) and the
+  [migration guide](docs/migration.md).
+- [major] `Reaction<T>` is `(RateConstant<T>, Vec<Reactant>)`. A
+  `(usize, u32)` reactant list no longer compiles.
+- [major] `mass_residuals` returns `Vec<MolarMass<T>>` and `conserves_mass`
+  compares that residual with a `MolarMass<T>` tolerance. `MolarMass` is
+  re-exported from aequitas; the local `MolarMassDimension` derivation is
+  gone. `StateDimensionMismatch` records `expected_output`.
+
 ## [0.2.0] - 2026-12-16
 
 ### Changed

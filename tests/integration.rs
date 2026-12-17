@@ -14,8 +14,14 @@ use horae::integration::{
 };
 use horae::system::{ExplicitSystem, ImplicitSystem};
 use horae::time::{Instant, StepSize};
-use prometheus::rate::{FirstOrderConstant, SecondOrderConstant, ThirdOrderConstant};
-use prometheus::{ReactionNetwork, StateDimensionMismatch, StoichiometricMatrix};
+use prometheus::rate::{FirstOrderConstant, Order, SecondOrderConstant, ThirdOrderConstant};
+use prometheus::{
+    Reactant, ReactionNetwork, SpeciesIndex, StateDimensionMismatch, StoichiometricMatrix,
+};
+
+fn reactant(species: usize, order: u32) -> Reactant {
+    Reactant::new(SpeciesIndex::new(species), Order::new(order))
+}
 
 fn assert_close(actual: f64, expected: f64, tolerance: f64) {
     let error = (actual - expected).abs();
@@ -103,11 +109,17 @@ fn robertson() -> ReactionNetwork<f64> {
     ReactionNetwork::new(
         nu,
         vec![
-            (FirstOrderConstant::from_base(0.04).into(), vec![(0, 1)]),
-            (SecondOrderConstant::from_base(3e7).into(), vec![(1, 2)]),
+            (
+                FirstOrderConstant::from_base(0.04).into(),
+                vec![reactant(0, 1)],
+            ),
+            (
+                SecondOrderConstant::from_base(3e7).into(),
+                vec![reactant(1, 2)],
+            ),
             (
                 SecondOrderConstant::from_base(1e4).into(),
-                vec![(1, 1), (2, 1)],
+                vec![reactant(1, 1), reactant(2, 1)],
             ),
         ],
     )
@@ -121,7 +133,10 @@ fn first_order_decay_matches_closed_form() {
         .expect("in-range stoichiometry");
     let network = ReactionNetwork::new(
         nu,
-        vec![(FirstOrderConstant::from_base(1.0).into(), vec![(0, 1)])],
+        vec![(
+            FirstOrderConstant::from_base(1.0).into(),
+            vec![reactant(0, 1)],
+        )],
     )
     .expect("valid network");
 
@@ -137,7 +152,10 @@ fn second_order_decay_matches_closed_form() {
         .expect("in-range stoichiometry");
     let network = ReactionNetwork::new(
         nu,
-        vec![(SecondOrderConstant::from_base(1.0).into(), vec![(0, 2)])],
+        vec![(
+            SecondOrderConstant::from_base(1.0).into(),
+            vec![reactant(0, 2)],
+        )],
     )
     .expect("valid network");
 
@@ -159,8 +177,14 @@ fn reversible_equilibrium_reaches_keq() {
     let network = ReactionNetwork::new(
         nu,
         vec![
-            (FirstOrderConstant::from_base(1.0).into(), vec![(0, 1)]),
-            (FirstOrderConstant::from_base(0.5).into(), vec![(1, 1)]),
+            (
+                FirstOrderConstant::from_base(1.0).into(),
+                vec![reactant(0, 1)],
+            ),
+            (
+                FirstOrderConstant::from_base(0.5).into(),
+                vec![reactant(1, 1)],
+            ),
         ],
     )
     .expect("valid network");
@@ -179,7 +203,10 @@ fn network_rejects_out_of_range_reactant() {
     assert!(matches!(
         ReactionNetwork::new(
             nu,
-            vec![(FirstOrderConstant::from_base(1.0).into(), vec![(1, 1)])]
+            vec![(
+                FirstOrderConstant::from_base(1.0).into(),
+                vec![reactant(1, 1)]
+            )]
         ),
         Err(prometheus::InvalidNetwork::ReactantOutOfRange {
             reaction: 0,
@@ -197,7 +224,10 @@ fn rk4_recovers_fourth_order() {
         .expect("in-range stoichiometry");
     let network = ReactionNetwork::new(
         nu,
-        vec![(FirstOrderConstant::from_base(1.0).into(), vec![(0, 1)])],
+        vec![(
+            FirstOrderConstant::from_base(1.0).into(),
+            vec![reactant(0, 1)],
+        )],
     )
     .expect("valid network");
     let exact = (-1.0_f64).exp();
@@ -306,7 +336,13 @@ fn sparse_large_network_evaluate_matches_dense_reference() {
     let reactions = reactions
         .into_iter()
         .map(|(coefficient, reactants)| {
-            (ThirdOrderConstant::from_base(coefficient).into(), reactants)
+            (
+                ThirdOrderConstant::from_base(coefficient).into(),
+                reactants
+                    .into_iter()
+                    .map(|(species, order)| reactant(species, order))
+                    .collect(),
+            )
         })
         .collect();
     let network = ReactionNetwork::new(nu, reactions).expect("valid sparse network");
@@ -329,7 +365,7 @@ fn water_formation() -> (ReactionNetwork<f64>, [f64; 3]) {
         matrix,
         vec![(
             ThirdOrderConstant::from_base(0.5).into(),
-            vec![(0, 2), (1, 1)],
+            vec![reactant(0, 2), reactant(1, 1)],
         )],
     )
     .expect("valid network");
@@ -437,17 +473,18 @@ fn state_dimension_mismatch_displays_expected_and_received_lengths() {
         .expect_err("a two-entry state does not fit three species");
     assert_eq!(
         common::error_text(&from_evaluate),
-        "network of 3 species expects state length 3 and output length 3 (derivative) or 9 (Jacobian); received state 2, output 4"
+        "network of 3 species expects state length 3 and output length 3; received state 2, output 4"
     );
 
     let literal = StateDimensionMismatch {
         n_species: 5,
         state: 7,
         output: 11,
+        expected_output: 5,
     };
     assert_eq!(
         common::error_text(&literal),
-        "network of 5 species expects state length 5 and output length 5 (derivative) or 25 (Jacobian); received state 7, output 11"
+        "network of 5 species expects state length 5 and output length 5; received state 7, output 11"
     );
 }
 
@@ -461,6 +498,6 @@ fn state_dimension_mismatch_from_jacobian_reports_the_jacobian_output() {
         .expect_err("five entries do not hold a three-by-three Jacobian");
     assert_eq!(
         common::error_text(&error),
-        "network of 3 species expects state length 3 and output length 3 (derivative) or 9 (Jacobian); received state 3, output 5"
+        "network of 3 species expects state length 3 and output length 9; received state 3, output 5"
     );
 }

@@ -1,5 +1,80 @@
 # Migration
 
+## 0.3.0: tagged first-order constants, named reactants, molar-mass residuals
+
+`prometheus-kinetics` 0.3.0 changes the public kinetics boundary. The numeric
+results of a call that still type-checks are unchanged.
+
+The consumer that pins 0.2.0 today is panacea
+`verification/compartment-pk`. It builds a `ReactionNetwork` with
+`vec![(0, 1)]` reactants and constructs `StateDimensionMismatch` without
+`expected_output`; both need the updates below, and its
+`FirstOrderConstant::from_base` calls stay valid. kwavers and CFDrs are the
+kinetics consumers named by the typing issues and do not yet depend on this
+crate. When they do, a `Frequency` will not pass as a first-order constant.
+
+### First-order constants
+
+`FirstOrderConstant<T>` is aequitas `FirstOrderRateConstant<T>`, not
+`ReciprocalTime<T>`. A `Frequency`, a bare `ReciprocalTime`, and a
+`DecayConstant` no longer convert. Build the constant with `from_base` or
+`from_unit::<PerSecond>` / `PerMinute` / `PerHour`. A nuclear decay constant
+crosses through `FirstOrderConstant::from_decay_constant`.
+
+`ReactionRate / MolarConcentration` is untagged reciprocal time, because
+aequitas multiplication drops the semantic marker. That quotient is also a
+`Frequency`, so it is not a rate constant. Retag an intentional quotient with
+`FirstOrderConstant::from_base`.
+
+`SecondOrderConstant` and `ThirdOrderConstant` are now the aequitas names
+`SecondOrderRateCoefficient` and `ThirdOrderRateCoefficient`. Those are the
+same types as the dimensions this crate used to derive.
+
+```ignore
+// Before
+let k = ReciprocalTime::from_base(0.5);
+let rate = mass_action_rate(k, &[(1, c)])?;
+// After
+let k = FirstOrderConstant::from_base(0.5);
+let rate = mass_action_rate(k, &[(Order::new(1), c)])?;
+```
+
+### Reactants
+
+`Order` is a newtype over `u32`. A network reaction's reactant list is
+`Vec<Reactant>`, not `Vec<(usize, u32)>`. `Reactant::new` takes a
+`SpeciesIndex` and an `Order`.
+
+```ignore
+// Before
+vec![(FirstOrderConstant::from_base(0.04).into(), vec![(0, 1)])]
+// After
+vec![(
+    FirstOrderConstant::from_base(0.04).into(),
+    vec![Reactant::new(SpeciesIndex::new(0), Order::new(1))],
+)]
+```
+
+### Mass balance and per-reaction rates
+
+`mass_residuals` returns `Vec<MolarMass<T>>`. `conserves_mass` takes
+`tolerance: MolarMass<T>`. `MolarMass` is aequitas's quantity; values already
+built with `MolarMass::from_base` keep their base-unit numbers.
+`species::MolarMassDimension` is removed.
+
+`ReactionNetwork::reaction_rates` writes each reaction's mass-action rate into
+a caller-owned `&mut [ReactionRate<T>]`. `StateDimensionMismatch` carries
+`expected_output`, the length that call required.
+
+```ignore
+// Before
+let residuals: Vec<f64> = nu.mass_residuals(&masses)?;
+let conserved = nu.conserves_mass(&masses, 1.0e-12)?;
+// After
+let residuals: Vec<MolarMass<f64>> = nu.mass_residuals(&masses)?;
+let conserved = nu.conserves_mass(&masses, MolarMass::from_base(1.0e-12))?;
+```
+
 ## Rate-constant order check
 
 `mass_action_rate` checks the rate constant against the reaction order

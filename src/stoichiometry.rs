@@ -218,15 +218,20 @@ impl<T: RealField> StoichiometricMatrix<T> {
     /// Mass-conservation residual per reaction: sum over species of
     /// `nu[species, reaction] * molar_mass[species]`.
     ///
-    /// A balanced network yields the zero vector exactly when the coefficients
-    /// and molar masses are representable without rounding; otherwise the
-    /// residual is bounded by the floating-point accumulation.
+    /// Each stoichiometric coefficient is dimensionless, so the residual has
+    /// the dimension of molar mass. A balanced network yields the zero vector
+    /// exactly when the coefficients and molar masses are representable
+    /// without rounding; otherwise the residual is bounded by the
+    /// floating-point accumulation.
     ///
     /// # Errors
     ///
     /// Returns [`MisshapedMasses`] when `molar_masses.len()` differs from
     /// [`Self::n_species`].
-    pub fn mass_residuals(&self, molar_masses: &[MolarMass<T>]) -> Result<Vec<T>, MisshapedMasses> {
+    pub fn mass_residuals(
+        &self,
+        molar_masses: &[MolarMass<T>],
+    ) -> Result<Vec<MolarMass<T>>, MisshapedMasses> {
         if molar_masses.len() != self.n_species() {
             return Err(MisshapedMasses {
                 n_species: self.n_species(),
@@ -234,15 +239,21 @@ impl<T: RealField> StoichiometricMatrix<T> {
             });
         }
 
-        let mut residuals = alloc::vec![T::ZERO; self.n_reactions()];
+        let mut residuals = alloc::vec![MolarMass::from_base(T::ZERO); self.n_reactions()];
         for (species, reaction, coefficient) in self.entries() {
-            let mass = *molar_masses[species].as_base();
-            residuals[reaction] += *coefficient * mass;
+            // The coefficient is a dimensionless stoichiometric number stored
+            // as the scalar. Quantity × scalar keeps the molar-mass dimension
+            // and the same product the unwrapped form computed.
+            residuals[reaction] += molar_masses[species] * *coefficient;
         }
         Ok(residuals)
     }
 
     /// Whether every reaction's mass residual is within `tolerance` of zero.
+    ///
+    /// `tolerance` is a molar mass, the dimension of the residual. A number of
+    /// grams per mole and the same number of kilograms per mole are different
+    /// tolerances.
     ///
     /// # Errors
     ///
@@ -250,7 +261,7 @@ impl<T: RealField> StoichiometricMatrix<T> {
     pub fn conserves_mass(
         &self,
         molar_masses: &[MolarMass<T>],
-        tolerance: T,
+        tolerance: MolarMass<T>,
     ) -> Result<bool, MisshapedMasses> {
         let residuals = self.mass_residuals(molar_masses)?;
         Ok(residuals.iter().all(|residual| residual.abs() <= tolerance))

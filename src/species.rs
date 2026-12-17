@@ -2,22 +2,16 @@
 
 use core::fmt;
 
-use aequitas::Quantity;
-use aequitas::dimension::DivideDimension;
-use aequitas::systems::si::dimensions::{AmountOfSubstance as AmountDim, Mass as MassDim};
 use eunomia::RealField;
 
-/// Molar mass dimension: mass per amount of substance (kg/mol in SI base).
+/// Molar mass, mass per amount of substance, in the coherent unit kg/mol.
 ///
-/// Derived by dividing [`MassDim`] by [`AmountDim`] at the type level, so the
-/// dimension is correct by construction rather than hand-written. Multiplying
-/// a [`MolarMass`] by an amount of substance yields a [`Mass`](aequitas::systems::si::quantities::Mass),
-/// which the test `molar_mass_times_amount_is_mass` asserts as its type-level
-/// oracle.
-pub type MolarMassDimension = <MassDim as DivideDimension<AmountDim>>::Output;
-
-/// Molar mass quantity, in the canonical SI base unit (kg/mol).
-pub type MolarMass<T> = Quantity<T, MolarMassDimension>;
+/// This is [`aequitas::systems::si::quantities::MolarMass`]. A molar mass from
+/// any other aequitas 0.11 caller is this type, with no conversion. Multiplying
+/// it by an amount of substance yields a
+/// [`Mass`](aequitas::systems::si::quantities::Mass), which the test
+/// `molar_mass_times_amount_is_mass` asserts as its type-level oracle.
+pub use aequitas::systems::si::quantities::MolarMass;
 
 /// A chemical species: a name and a strictly positive molar mass.
 ///
