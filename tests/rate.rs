@@ -559,8 +559,8 @@ fn named_reactants_match_the_mass_action_rate_and_heat_release() {
     assert_eq!(direct.as_base().to_bits(), 245.0_f64.to_bits());
 
     let heat = heat_release(&rates, &[MolarEnergy::from_base(-4.0)]).expect("one reaction");
-    // 245 · (−4) = −980, exact in binary64.
-    assert_eq!(heat.as_base().to_bits(), (-980.0_f64).to_bits());
+    // -(245 · (−4)) = +980, exact in binary64.
+    assert_eq!(heat.as_base().to_bits(), 980.0_f64.to_bits());
 }
 
 #[test]
