@@ -17,8 +17,10 @@
 //! [ADR 0002]: https://github.com/ryancinsight/prometheus/blob/main/docs/adr/0002-rate-constant-typing.md
 
 use aequitas::Quantity;
-use aequitas::systems::si::quantities::{MolarConcentration, ReactionRate};
+use aequitas::systems::si::quantities::ReactionRate;
 use eunomia::RealField;
+
+use crate::concentration::Concentration;
 
 mod dimension;
 
@@ -112,6 +114,44 @@ impl core::fmt::Display for RateOrderMismatch {
 
 impl core::error::Error for RateOrderMismatch {}
 
+/// A rate-law call received an invalid rate constant or mismatched reactant
+/// orders.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum InvalidRate {
+    /// The rate coefficient was `NaN` or infinite.
+    NonFiniteRate,
+    /// The rate coefficient was negative.
+    NegativeRate,
+    /// The rate coefficient's dimension belongs to a different overall order
+    /// than the sum of the reactant orders.
+    OrderMismatch(RateOrderMismatch),
+}
+
+impl core::fmt::Display for InvalidRate {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        match self {
+            Self::NonFiniteRate => f.write_str("rate coefficient must be finite"),
+            Self::NegativeRate => f.write_str("rate coefficient must be non-negative"),
+            Self::OrderMismatch(mismatch) => core::fmt::Display::fmt(mismatch, f),
+        }
+    }
+}
+
+impl core::error::Error for InvalidRate {}
+
+/// Reject a non-finite or negative rate coefficient, matching
+/// `ReactionNetwork::new`'s validation policy.
+fn check_coefficient<T: RealField>(coefficient: T) -> Result<(), InvalidRate> {
+    if !coefficient.is_finite() {
+        return Err(InvalidRate::NonFiniteRate);
+    }
+    if coefficient < T::ZERO {
+        return Err(InvalidRate::NegativeRate);
+    }
+    Ok(())
+}
+
 /// A rate constant whose reaction order was read from its dimension.
 ///
 /// Built from a typed [`Quantity`] whose dimension implements
@@ -203,46 +243,57 @@ pub(crate) fn check_order(
 /// `coefficient` is the already-evaluated rate constant, typed with its
 /// order-dependent dimension (`FirstOrderConstant`, `SecondOrderConstant`,
 /// `ThirdOrderConstant`, or `ReactionRate` itself for zero order). Each
-/// `(νᵢ, cᵢ)` term is a reaction order paired with that species' molar
-/// concentration. The result is a [`ReactionRate`], the net production in
+/// `(νᵢ, cᵢ)` term is a reaction order paired with that species' validated
+/// [`Concentration`]. The result is a [`ReactionRate`], the net production in
 /// mol·m⁻³·s⁻¹.
 ///
 /// A species absent from the reaction has order zero and is omitted. The
-/// coefficient's dimension must be that of the reaction's total order
-/// `Σ νᵢ`: a dimension that is no rate constant does not compile, and one of
-/// another order returns an error.
+/// coefficient must be finite and non-negative (matching
+/// `ReactionNetwork::new`), and its dimension must match the reaction's total
+/// order `Σ νᵢ`: a dimension that is no rate constant does not compile, and a
+/// bad coefficient or order mismatch returns [`InvalidRate`].
 ///
 /// # Errors
 ///
-/// Returns [`RateOrderMismatch`] when the order of `coefficient`'s dimension
+/// Returns [`InvalidRate::NonFiniteRate`] when `coefficient` is `NaN` or
+/// infinite, [`InvalidRate::NegativeRate`] when `coefficient` is negative, and
+/// [`InvalidRate::OrderMismatch`] when the order of `coefficient`'s dimension
 /// differs from the sum of the reactant orders.
 ///
 /// # Examples
 ///
 /// ```
 /// use aequitas::systems::si::quantities::{MolarConcentration, ReactionRate};
+/// use prometheus::concentration::Concentration;
 /// use prometheus::rate::{FirstOrderConstant, Order, mass_action_rate};
 ///
 /// // First order: A -> B, rate = k·c_A with k in s⁻¹.
 /// let k = FirstOrderConstant::from_base(0.5);
-/// let c = MolarConcentration::from_base(2.0);
+/// let c = Concentration::new(MolarConcentration::from_base(2.0))?;
 /// let rate: ReactionRate<f64> = mass_action_rate(k, &[(Order::new(1), c)])?;
 /// assert_eq!(*rate.as_base(), 1.0);
-/// # Ok::<(), prometheus::rate::RateOrderMismatch>(())
+/// # Ok::<(), Box<dyn core::error::Error>>(())
 /// ```
 ///
 /// A first-order constant cannot drive a second-order reaction:
 ///
 /// ```
 /// use aequitas::systems::si::quantities::MolarConcentration;
-/// use prometheus::rate::{FirstOrderConstant, Order, RateOrderMismatch, mass_action_rate};
+/// use prometheus::concentration::Concentration;
+/// use prometheus::rate::{
+///     FirstOrderConstant, InvalidRate, Order, RateOrderMismatch, mass_action_rate,
+/// };
 ///
 /// let k = FirstOrderConstant::from_base(0.5);
-/// let c = MolarConcentration::from_base(2.0);
+/// let c = Concentration::new(MolarConcentration::from_base(2.0))?;
 /// assert!(matches!(
 ///     mass_action_rate(k, &[(Order::new(2), c)]),
-///     Err(RateOrderMismatch { coefficient_order: 1, reactant_order: 2 }),
+///     Err(InvalidRate::OrderMismatch(RateOrderMismatch {
+///         coefficient_order: 1,
+///         reactant_order: 2,
+///     })),
 /// ));
+/// # Ok::<(), prometheus::concentration::InvalidConcentration>(())
 /// ```
 ///
 /// A quantity that is no rate constant does not compile, where the
@@ -250,45 +301,53 @@ pub(crate) fn check_order(
 /// nuclear decay constant are three such quantities:
 ///
 /// ```compile_fail,E0277
-/// use aequitas::systems::si::quantities::{MolarConcentration, Time};
+/// use aequitas::systems::si::quantities::Time;
+/// use prometheus::concentration::Concentration;
 /// use prometheus::rate::{Order, mass_action_rate};
 ///
+/// # fn check(c: Concentration<f64>) {
 /// let not_a_constant = Time::from_base(0.5);
-/// let c = MolarConcentration::from_base(2.0);
 /// let _ = mass_action_rate(not_a_constant, &[(Order::new(1), c)]);
+/// # }
 /// ```
 ///
 /// ```compile_fail,E0271
-/// use aequitas::systems::si::quantities::{Frequency, MolarConcentration};
+/// use aequitas::systems::si::quantities::Frequency;
+/// use prometheus::concentration::Concentration;
 /// use prometheus::rate::{Order, mass_action_rate};
 ///
+/// # fn check(c: Concentration<f64>) {
 /// let drive = Frequency::from_base(20.0e3);
-/// let c = MolarConcentration::from_base(1.0);
 /// let _ = mass_action_rate(drive, &[(Order::new(1), c)]);
+/// # }
 /// ```
 ///
 /// ```compile_fail,E0277
-/// use aequitas::systems::si::quantities::{DecayConstant, MolarConcentration};
+/// use aequitas::systems::si::quantities::DecayConstant;
+/// use prometheus::concentration::Concentration;
 /// use prometheus::rate::{Order, mass_action_rate};
 ///
+/// # fn check(c: Concentration<f64>) {
 /// let lambda = DecayConstant::from_base(0.5);
-/// let c = MolarConcentration::from_base(1.0);
 /// let _ = mass_action_rate(lambda, &[(Order::new(1), c)]);
+/// # }
 /// ```
 pub fn mass_action_rate<T, D>(
     coefficient: Quantity<T, D>,
-    reactants: &[(Order, MolarConcentration<T>)],
-) -> Result<ReactionRate<T>, RateOrderMismatch>
+    reactants: &[(Order, Concentration<T>)],
+) -> Result<ReactionRate<T>, InvalidRate>
 where
     T: RealField,
     D: RateConstantDimension,
 {
-    check_order(D::ORDER, reactants.iter().map(|(order, _)| order.get()))?;
+    check_coefficient(*coefficient.as_base())?;
+    check_order(D::ORDER, reactants.iter().map(|(order, _)| order.get()))
+        .map_err(InvalidRate::OrderMismatch)?;
     let factor = mass_action_product(
         *coefficient.as_base(),
         reactants
             .iter()
-            .map(|(order, concentration)| (*concentration.as_base(), order.get())),
+            .map(|(order, concentration)| (*concentration.get().as_base(), order.get())),
     );
     Ok(ReactionRate::from_base(factor))
 }
@@ -302,22 +361,30 @@ where
 /// rate, so this binding compiles only for those two dimensions. A frequency,
 /// a temperature, or a wrong-order constant is a compile error.
 ///
+/// # Errors
+///
+/// Returns [`InvalidRate::NonFiniteRate`] when `coefficient` is `NaN` or
+/// infinite and [`InvalidRate::NegativeRate`] when `coefficient` is negative.
+///
 /// # Examples
 ///
 /// ```
 /// use aequitas::systems::si::quantities::{MolarConcentration, ReactionRate};
+/// use prometheus::concentration::Concentration;
 /// use prometheus::rate::{FirstOrderConstant, first_order_rate};
 ///
 /// let k = FirstOrderConstant::from_base(0.5);
-/// let c = MolarConcentration::from_base(2.0);
-/// let rate: ReactionRate<f64> = first_order_rate(k, c);
+/// let c = Concentration::new(MolarConcentration::from_base(2.0))?;
+/// let rate: ReactionRate<f64> = first_order_rate(k, c)?;
 /// assert_eq!(*rate.as_base(), 1.0);
+/// # Ok::<(), Box<dyn core::error::Error>>(())
 /// ```
 pub fn first_order_rate<T: RealField>(
     coefficient: FirstOrderConstant<T>,
-    concentration: MolarConcentration<T>,
-) -> ReactionRate<T> {
-    coefficient * concentration
+    concentration: Concentration<T>,
+) -> Result<ReactionRate<T>, InvalidRate> {
+    check_coefficient(*coefficient.as_base())?;
+    Ok(coefficient * concentration.get())
 }
 
 /// The mass-action product `k · ∏ᵢ cᵢ^νᵢ`: a rate coefficient scaled by each

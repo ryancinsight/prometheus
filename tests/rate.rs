@@ -32,11 +32,11 @@ use eunomia::{RealField, UnitScalar};
 use horae::system::ExplicitSystem;
 use horae::time::Instant;
 use prometheus::rate::{
-    FirstOrderConstant, Order, RateConstant, RateOrderMismatch, SecondOrderConstant,
+    FirstOrderConstant, InvalidRate, Order, RateConstant, RateOrderMismatch, SecondOrderConstant,
     ThirdOrderConstant, first_order_rate, mass_action_rate,
 };
 use prometheus::{
-    InvalidNetwork, Reactant, ReactionNetwork, SpeciesIndex, StateDimensionMismatch,
+    Concentration, InvalidNetwork, Reactant, ReactionNetwork, SpeciesIndex, StateDimensionMismatch,
     StoichiometricMatrix, heat_release,
 };
 use typenum::{N1, N3, N6, N2147483647, P1, P2, P9, P2147483647, Prod, Sum, Z0};
@@ -50,11 +50,12 @@ type DerivedSecond = <ReciprocalTimeDim as DivideDimension<MolarConcentrationDim
 /// That dimension divided by molar concentration once more: third order.
 type DerivedThird = <DerivedSecond as DivideDimension<MolarConcentrationDim>>::Output;
 
-fn conc<T: RealField>(value: f64) -> MolarConcentration<T> {
-    MolarConcentration::from_base(T::from_f64(value))
+fn conc<T: RealField>(value: f64) -> Concentration<T> {
+    Concentration::new(MolarConcentration::from_base(T::from_f64(value)))
+        .expect("valid concentration")
 }
 
-fn term<T: RealField>(order: u32, value: f64) -> (Order, MolarConcentration<T>) {
+fn term<T: RealField>(order: u32, value: f64) -> (Order, Concentration<T>) {
     (Order::new(order), conc(value))
 }
 
@@ -78,7 +79,7 @@ fn closed_forms<T: RealField + Debug>() {
 
     // A -> B: rate = k·c_A, k in s⁻¹; the typed form agrees with the general one.
     let k1 = FirstOrderConstant::from_base(T::from_f64(0.5));
-    assert_exact(first_order_rate(k1, conc(2.0)), 1.0);
+    assert_exact(first_order_rate(k1, conc(2.0)).expect("valid rate"), 1.0);
     assert_exact(
         mass_action_rate(k1, &[term(1, 2.0)]).expect("order 1 constant, order 1 sum"),
         1.0,
@@ -119,10 +120,10 @@ fn mismatches<T: RealField + Debug>() {
     let third: ThirdOrderConstant<T> = Quantity::from_base(T::ONE);
     let zeroth = ReactionRate::from_base(T::ONE);
     let mismatch = |coefficient_order, reactant_order| {
-        Some(RateOrderMismatch {
+        Some(InvalidRate::OrderMismatch(RateOrderMismatch {
             coefficient_order,
             reactant_order,
-        })
+        }))
     };
 
     assert_eq!(
@@ -348,10 +349,10 @@ fn the_order_check_holds_at_the_amount_exponent_range_edges() {
     let k: Quantity<f64, AtHighest> = Quantity::from_base(2.0);
     assert_eq!(
         mass_action_rate(k, &[term(1, 1.0)]).err(),
-        Some(RateOrderMismatch {
+        Some(InvalidRate::OrderMismatch(RateOrderMismatch {
             coefficient_order: i32::MIN + 2,
             reactant_order: 1,
-        })
+        }))
     );
 }
 
@@ -481,7 +482,10 @@ fn decay_constant_bridge_preserves_the_first_order_rate() {
     let rate = mass_action_rate(k, &[term::<f64>(1, 2.0)]).expect("order 1");
     assert_eq!(rate.as_base().to_bits(), 1.0_f64.to_bits());
     assert_eq!(
-        first_order_rate(k, conc(2.0)).as_base().to_bits(),
+        first_order_rate(k, conc(2.0))
+            .expect("valid rate")
+            .as_base()
+            .to_bits(),
         rate.as_base().to_bits()
     );
 }
@@ -587,5 +591,74 @@ fn reaction_rates_reject_a_misshaped_buffer() {
             output: 1,
             expected_output: 1,
         })
+    );
+}
+
+fn rate_functions_validate_coefficients<T: RealField + Debug>() {
+    assert_eq!(
+        mass_action_rate(
+            FirstOrderConstant::from_base(T::from_f64(-0.5)),
+            &[term(1, 2.0)]
+        )
+        .err(),
+        Some(InvalidRate::NegativeRate),
+        "{}",
+        type_name::<T>()
+    );
+    assert_eq!(
+        first_order_rate(FirstOrderConstant::from_base(T::from_f64(-0.5)), conc(2.0)).err(),
+        Some(InvalidRate::NegativeRate),
+        "{}",
+        type_name::<T>()
+    );
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        let k = FirstOrderConstant::from_base(T::from_f64(bad));
+        assert_eq!(
+            mass_action_rate(k, &[term(2, 2.0)]).err(),
+            Some(InvalidRate::NonFiniteRate),
+            "{} {bad}",
+            type_name::<T>()
+        );
+        assert_eq!(
+            first_order_rate(k, conc(2.0)).err(),
+            Some(InvalidRate::NonFiniteRate),
+            "{} {bad}",
+            type_name::<T>()
+        );
+    }
+
+    let zero_k = FirstOrderConstant::from_base(T::ZERO);
+    assert_exact(
+        mass_action_rate(zero_k, &[term(1, 2.0)]).expect("zero k"),
+        0.0,
+    );
+    assert_exact(
+        first_order_rate(zero_k, conc(0.0)).expect("zero k and c"),
+        0.0,
+    );
+}
+
+#[test]
+fn rate_functions_reject_negative_and_non_finite_coefficients() {
+    rate_functions_validate_coefficients::<f32>();
+    rate_functions_validate_coefficients::<f64>();
+}
+
+#[test]
+fn invalid_rate_displays_all_variants() {
+    assert_eq!(
+        common::error_text(&InvalidRate::NonFiniteRate),
+        "rate coefficient must be finite"
+    );
+    assert_eq!(
+        common::error_text(&InvalidRate::NegativeRate),
+        "rate coefficient must be non-negative"
+    );
+    assert_eq!(
+        common::error_text(&InvalidRate::OrderMismatch(RateOrderMismatch {
+            coefficient_order: 1,
+            reactant_order: 2,
+        })),
+        "rate constant of order 1 cannot drive a reaction of order 2"
     );
 }
