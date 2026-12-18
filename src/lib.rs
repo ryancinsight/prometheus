@@ -42,7 +42,7 @@ pub use network::{
     InvalidNetwork, Reactant, ReactionNetwork, SpeciesIndex, StateDimensionMismatch,
 };
 pub use rate::{
-    FirstOrderConstant, Order, RateConstant, RateConstantDimension, RateOrderMismatch,
+    FirstOrderConstant, InvalidRate, Order, RateConstant, RateConstantDimension, RateOrderMismatch,
     SecondOrderConstant, ThirdOrderConstant, first_order_rate, mass_action_rate,
 };
 pub use species::{MolarMass, NonPositiveMolarMass, Species};

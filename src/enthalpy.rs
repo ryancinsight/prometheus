@@ -1,10 +1,13 @@
 //! Reaction enthalpy and volumetric heat release.
 //!
 //! A reaction's molar enthalpy `ΔHⱼ` (J/mol) times its rate `rⱼ`
-//! (mol·m⁻³·s⁻¹) is a volumetric power (W/m³); summing over reactions gives
-//! the total heat-release rate — the coupling term a thermal balance consumes.
-//! Both terms are typed aequitas quantities, and the product dimension is
-//! derived by aequitas multiplication rather than asserted.
+//! (mol·m⁻³·s⁻¹) is a volumetric power (W/m³); negating and summing over
+//! reactions gives the total heat-release rate `q = -Σⱼ rⱼ ΔHⱼ` — positive
+//! for exothermic reactions (`ΔHⱼ < 0`) and negative for endothermic ones
+//! (`ΔHⱼ > 0`), matching the source term a thermal balance adds
+//! (`ρ c_p dT/dt = … + q`). Both terms are typed aequitas quantities, and the
+//! product dimension is derived by aequitas multiplication rather than
+//! asserted.
 
 use aequitas::systems::si::quantities::{MolarEnergy, ReactionRate, VolumetricPowerDensity};
 use eunomia::RealField;
@@ -34,13 +37,16 @@ impl core::fmt::Display for MisshapedEnthalpies {
 
 impl core::error::Error for MisshapedEnthalpies {}
 
-/// Total volumetric heat-release rate: `q = Σⱼ rⱼ ΔHⱼ`.
+/// Total volumetric heat-release rate: `q = -Σⱼ rⱼ ΔHⱼ`.
 ///
-/// `rates` and `enthalpies` are parallel, one entry per reaction. The result
-/// has dimension power per volume, derived as `ReactionRate × MolarEnergy`, so
-/// an enthalpy with the wrong dimension is a compile error rather than a unit
-/// convention (the typed counterpart of the mass-action and molar-mass
-/// oracles).
+/// `rates` and `enthalpies` are parallel, one entry per reaction. Under the
+/// standard thermochemical convention (`ΔHⱼ < 0` for an exothermic reaction),
+/// a positive rate yields a positive heat release (a heating source term for a
+/// thermal balance), and an endothermic reaction yields a negative one. The
+/// result has dimension power per volume, derived as
+/// `ReactionRate × MolarEnergy`, so an enthalpy with the wrong dimension is a
+/// compile error rather than a unit convention (the typed counterpart of the
+/// mass-action and molar-mass oracles).
 ///
 /// # Errors
 ///
@@ -56,10 +62,13 @@ pub fn heat_release<T: RealField>(
         });
     }
 
-    let total = rates.iter().zip(enthalpies).fold(
-        VolumetricPowerDensity::from_base(T::ZERO),
-        |acc, (rate, enthalpy)| acc + *rate * *enthalpy,
-    );
+    let zero = VolumetricPowerDensity::from_base(T::ZERO);
+    let enthalpy_rate = rates
+        .iter()
+        .zip(enthalpies)
+        .fold(zero, |acc, (rate, enthalpy)| acc + *rate * *enthalpy);
 
-    Ok(total)
+    // Subtracting from zero preserves `+0.0` on exact cancellation (including
+    // empty inputs) while flipping nonzero sums to the heat-release sign.
+    Ok(zero - enthalpy_rate)
 }

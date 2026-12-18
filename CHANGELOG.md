@@ -4,6 +4,19 @@ All notable changes are documented here, following a keep-a-changelog shape.
 
 ## [Unreleased]
 
+### Changed
+
+- [major] `heat_release` returns `q = -Σⱼ rⱼ ΔHⱼ` (positive for exothermic
+  reactions with `ΔHⱼ < 0`, negative for endothermic ones), matching the
+  source term a thermal balance adds (`#117`).
+- [major] `InvalidStoichiometry` adds `NonFiniteCoefficient { species,
+  reaction }`, and `StoichiometricMatrix::try_from_entries` rejects non-finite
+  coefficients and overflowing duplicate slot sums (`#119`).
+- [major] `mass_action_rate` and `first_order_rate` take validated
+  `Concentration<T>` values, reject non-finite or negative rate constants to
+  match `ReactionNetwork::new`, and return `Result<ReactionRate<T>,
+  InvalidRate>` (`#118`).
+
 ## [0.3.0] - 2026-12-17
 
 ### Added

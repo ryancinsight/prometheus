@@ -43,6 +43,14 @@ pub enum InvalidStoichiometry {
         /// Declared reaction count.
         n_reactions: usize,
     },
+    /// A coefficient or the sum of duplicate entries at a slot was `NaN` or
+    /// infinite.
+    NonFiniteCoefficient {
+        /// Species index of the offending entry.
+        species: usize,
+        /// Reaction index of the offending entry.
+        reaction: usize,
+    },
 }
 
 /// A mass-conservation check received a molar-mass vector whose length does
@@ -96,6 +104,10 @@ impl fmt::Display for InvalidStoichiometry {
                 }
                 Ok(())
             }
+            Self::NonFiniteCoefficient { species, reaction } => write!(
+                f,
+                "stoichiometric coefficient at species {species}, reaction {reaction} must be finite"
+            ),
         }
     }
 }
@@ -137,8 +149,9 @@ impl<T: RealField> StoichiometricMatrix<T> {
     /// # Errors
     ///
     /// Returns [`InvalidStoichiometry::Empty`] when either dimension is zero,
-    /// and [`InvalidStoichiometry::IndexOutOfRange`] when any index falls
-    /// outside the declared shape.
+    /// [`InvalidStoichiometry::IndexOutOfRange`] when any index falls outside
+    /// the declared shape, and [`InvalidStoichiometry::NonFiniteCoefficient`]
+    /// when a coefficient or a summed duplicate slot is `NaN` or infinite.
     pub fn try_from_entries<I>(
         n_species: usize,
         n_reactions: usize,
@@ -161,10 +174,18 @@ impl<T: RealField> StoichiometricMatrix<T> {
                     n_reactions,
                 });
             }
+            if !coefficient.is_finite() {
+                return Err(InvalidStoichiometry::NonFiniteCoefficient { species, reaction });
+            }
             // Sum with any prior contribution at this slot so construction is
-            // associative in the order of the iterator.
+            // associative in the order of the iterator, and reject overflow
+            // before a non-finite coefficient enters the sparse store.
             let prior = coo.get(species, reaction).unwrap_or(T::ZERO);
-            coo.set(species, reaction, prior + coefficient);
+            let sum = prior + coefficient;
+            if !sum.is_finite() {
+                return Err(InvalidStoichiometry::NonFiniteCoefficient { species, reaction });
+            }
+            coo.set(species, reaction, sum);
         }
 
         // `CscArray::from_coo` is the orientation-preserving conversion; Leto's
