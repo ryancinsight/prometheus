@@ -189,3 +189,72 @@ fn out_of_range_stoichiometry_displays_the_faulting_indices() {
         "entry outside the 9-species, 10-reaction matrix"
     );
 }
+
+#[test]
+fn rejects_non_finite_coefficients_and_overflowing_duplicate_sums() {
+    for bad in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+        assert_eq!(
+            StoichiometricMatrix::<f64>::try_from_entries(2, 3, [(1, 2, bad)]).err(),
+            Some(InvalidStoichiometry::NonFiniteCoefficient {
+                species: 1,
+                reaction: 2,
+            })
+        );
+    }
+    for bad in [f32::NAN, f32::INFINITY, f32::NEG_INFINITY] {
+        assert_eq!(
+            StoichiometricMatrix::<f32>::try_from_entries(2, 1, [(0, 0, bad)]).err(),
+            Some(InvalidStoichiometry::NonFiniteCoefficient {
+                species: 0,
+                reaction: 0,
+            })
+        );
+    }
+
+    assert_eq!(
+        StoichiometricMatrix::<f64>::try_from_entries(2, 2, [(1, 0, f64::MAX), (1, 0, f64::MAX)])
+            .err(),
+        Some(InvalidStoichiometry::NonFiniteCoefficient {
+            species: 1,
+            reaction: 0,
+        })
+    );
+    assert_eq!(
+        StoichiometricMatrix::<f64>::try_from_entries(2, 2, [(0, 1, -f64::MAX), (0, 1, -f64::MAX)])
+            .err(),
+        Some(InvalidStoichiometry::NonFiniteCoefficient {
+            species: 0,
+            reaction: 1,
+        })
+    );
+    assert_eq!(
+        StoichiometricMatrix::<f32>::try_from_entries(1, 1, [(0, 0, f32::MAX), (0, 0, f32::MAX)])
+            .err(),
+        Some(InvalidStoichiometry::NonFiniteCoefficient {
+            species: 0,
+            reaction: 0,
+        })
+    );
+
+    let summed = StoichiometricMatrix::<f64>::try_from_entries(1, 1, [(0, 0, -1.0), (0, 0, -1.0)])
+        .expect("finite duplicate sum");
+    assert_eq!(summed.coefficient(0, 0).to_bits(), (-2.0_f64).to_bits());
+}
+
+#[test]
+fn non_finite_coefficient_displays_the_faulting_indices() {
+    assert_eq!(
+        common::error_text(&InvalidStoichiometry::NonFiniteCoefficient {
+            species: 2,
+            reaction: 4,
+        }),
+        "stoichiometric coefficient at species 2, reaction 4 must be finite"
+    );
+    assert_eq!(
+        common::error_text(&InvalidStoichiometry::NonFiniteCoefficient {
+            species: 0,
+            reaction: 7,
+        }),
+        "stoichiometric coefficient at species 0, reaction 7 must be finite"
+    );
+}
