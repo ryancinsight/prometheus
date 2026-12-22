@@ -10,7 +10,8 @@ pub mod common;
 use aequitas::systems::si::quantities::Time;
 use horae::integration::tableau::Rk4;
 use horae::integration::{
-    BackwardEuler, ImplicitWorkspace, StepWorkspace, step_implicit_into, step_into,
+    BackwardEuler, ImplicitWorkspace, ResidualTolerance, StepWorkspace, step_implicit_into,
+    step_into,
 };
 use horae::system::{ExplicitSystem, ImplicitSystem};
 use horae::time::{Instant, StepSize};
@@ -82,7 +83,7 @@ fn integrate_implicit_fixed<System>(
             state,
             &mut output,
             &mut workspace,
-            tolerance,
+            ResidualTolerance::absolute(tolerance),
         )
         .expect("implicit step advances");
         state.copy_from_slice(&output);
