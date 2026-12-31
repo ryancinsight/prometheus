@@ -8,6 +8,7 @@
 pub mod common;
 
 use aequitas::systems::si::quantities::Time;
+use eunomia::{Tol, assert_close};
 use horae::integration::tableau::Rk4;
 use horae::integration::{
     BackwardEuler, ImplicitWorkspace, ResidualTolerance, StepWorkspace, step_implicit_into,
@@ -22,14 +23,6 @@ use prometheus::{
 
 fn reactant(species: usize, order: u32) -> Reactant {
     Reactant::new(SpeciesIndex::new(species), Order::new(order))
-}
-
-fn assert_close(actual: f64, expected: f64, tolerance: f64) {
-    let error = (actual - expected).abs();
-    assert!(
-        error <= tolerance,
-        "integrated {actual:.6} vs expected {expected:.6} (error {error:.2e})"
-    );
 }
 
 /// Advance `state` by `n_steps` fixed steps of size `h` through RK4.
@@ -143,7 +136,7 @@ fn first_order_decay_matches_closed_form() {
 
     let mut state = [1.0, 0.0];
     integrate_fixed(&network, &mut state, 100, 0.01);
-    assert_close(state[0], (-1.0_f64).exp(), 1e-6);
+    assert_close!(state[0], (-1.0_f64).exp(), Tol::abs(1e-6));
 }
 
 #[test]
@@ -163,7 +156,7 @@ fn second_order_decay_matches_closed_form() {
     let mut state = [1.0, 0.0];
     integrate_fixed(&network, &mut state, 100, 0.01);
     // c_A(1) = 1 / (1 + 2·1·1) = 1/3.
-    assert_close(state[0], 1.0 / 3.0, 1e-6);
+    assert_close!(state[0], 1.0 / 3.0, Tol::abs(1e-6));
 }
 
 #[test]
@@ -194,7 +187,7 @@ fn reversible_equilibrium_reaches_keq() {
     // t = 20 with k_f = 1 is many equilibration time scales; the integrator
     // drives A + B toward the closed-system equilibrium A:B = 1:2.
     integrate_fixed(&network, &mut state, 2000, 0.01);
-    assert_close(state[1] / state[0], 2.0, 1e-4);
+    assert_close!(state[1] / state[0], 2.0, Tol::abs(1e-4));
 }
 
 #[test]
@@ -354,7 +347,7 @@ fn sparse_large_network_evaluate_matches_dense_reference() {
         .expect("dimensions match");
 
     for (actual, expected) in derivative.iter().zip(&omega) {
-        assert_close(*actual, *expected, 1e-9);
+        assert_close!(*actual, *expected, Tol::abs(1e-9));
     }
 }
 
@@ -387,8 +380,8 @@ fn balanced_network_conserves_mass_under_integration() {
     integrate_fixed(&network, &mut state, 1000, 0.01);
 
     let final_mass: f64 = state.iter().zip(&masses).map(|(c, m)| c * m).sum();
-    assert_close(initial, 36.0, 0.0);
-    assert_close(final_mass, initial, 1e-12);
+    assert_close!(initial, 36.0, Tol::abs(0.0));
+    assert_close!(final_mass, initial, Tol::abs(1e-12));
 }
 
 #[test]
@@ -457,9 +450,9 @@ fn backward_euler_validates_robertson_stiff_trajectory() {
     // discretization bound is below 5·10⁻⁴ on this finite interval; the
     // reference digits themselves are much more precise.
     for (actual, expected) in state.into_iter().zip(reference) {
-        assert_close(actual, expected, 5e-4);
+        assert_close!(actual, expected, Tol::abs(5e-4));
     }
-    assert_close(state.iter().sum(), 1.0, 1e-12);
+    assert_close!(state.iter().sum::<f64>(), 1.0, Tol::abs(1e-12));
     assert!(state.into_iter().all(|concentration| concentration >= 0.0));
 }
 

@@ -422,18 +422,21 @@ impl<T: RealField> ImplicitSystem<T> for ReactionNetwork<T> {
                 let differentiated_species = reactant.species.get();
 
                 // Differentiate the product directly instead of dividing by a
-                // concentration. This remains defined at the zero-concentration
-                // boundary where a valid kinetic state commonly starts.
+                // concentration. Passing the order factor inside the carried
+                // product prevents `coefficient * order` from overflowing
+                // before the remaining reactant factors are applied.
                 let derivative_rate = mass_action_product(
-                    coefficient.base() * T::from_f64(f64::from(order)),
-                    reactants.iter().enumerate().map(|(factor, other)| {
-                        let exponent = if factor == term {
-                            order.saturating_sub(1)
-                        } else {
-                            other.order.get()
-                        };
-                        (state[other.species.get()], exponent)
-                    }),
+                    coefficient.base(),
+                    core::iter::once((T::from_f64(f64::from(order)), 1)).chain(
+                        reactants.iter().enumerate().map(|(factor, other)| {
+                            let exponent = if factor == term {
+                                order.saturating_sub(1)
+                            } else {
+                                other.order.get()
+                            };
+                            (state[other.species.get()], exponent)
+                        }),
+                    ),
                 );
 
                 for (species, nu) in self.stoichiometry.column(reaction) {

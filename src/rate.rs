@@ -399,46 +399,17 @@ pub fn first_order_rate<T: RealField>(
 /// divides.
 ///
 /// Every `u32` order is honoured exactly: the factor is `base^order`, sign
-/// included, never a power of a clamped exponent.
+/// included, never a power of a clamped exponent. Evaluation delegates to
+/// [`eunomia::carried_power_product`], keeping the ordinary normal-range fast
+/// path while recovering representable results across intermediate overflow,
+/// underflow, or subnormal power rounding.
 #[inline]
 pub(crate) fn mass_action_product<T, I>(coefficient: T, terms: I) -> T
 where
     T: RealField,
     I: IntoIterator<Item = (T, u32)>,
 {
-    terms.into_iter().fold(coefficient, |acc, (base, order)| {
-        acc * reaction_power(base, order)
-    })
-}
-
-/// `base^order` for the full `u32` order range, by multiplication only.
-///
-/// [`eunomia::FloatElement::powi`], a supertrait method of [`RealField`],
-/// takes an `i32`, which cannot hold an order above
-/// `i32::MAX`. For such an order, `order = 2·half + parity` with
-/// `half ≤ i32::MAX`, so the factor is `(base^half)² · base^parity`; the
-/// recursion therefore ends after one halving. Every step is a product in `T`,
-/// so a zero base stays defined and the parity of a negative base is kept.
-///
-/// A chain of products forming `base^order` carries `order − 1` rounding
-/// factors whatever its shape, so, absent overflow and underflow and when
-/// `(order − 1)·u < 1`, the relative error is at most `γ(order − 1)` with
-/// `γ(m) = m·u / (1 − m·u)` and `u` the unit roundoff. `γ(m)` is undefined at
-/// `m·u = 1` and negative above it, so no bound exists for `m·u ≥ 1`: at
-/// `f32`, `u = 2⁻²⁴` excludes every order above `2²⁴`.
-#[inline]
-fn reaction_power<T: RealField>(base: T, order: u32) -> T {
-    if let Ok(exponent) = i32::try_from(order) {
-        T::powi(base, exponent)
-    } else {
-        let half = reaction_power(base, order >> 1);
-        let square = half * half;
-        if order & 1 == 0 {
-            square
-        } else {
-            square * base
-        }
-    }
+    eunomia::carried_power_product(coefficient, terms)
 }
 
 #[cfg(test)]

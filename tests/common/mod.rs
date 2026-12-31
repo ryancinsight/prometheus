@@ -10,24 +10,6 @@ use eunomia::RealField;
 #[cfg(feature = "std")]
 use prometheus::{MolarMass, Species, StoichiometricMatrix};
 
-/// Assert two `f64` values agree within eight ULPs of the larger magnitude.
-///
-/// `0.018 kg/mol` and other such constants are not binary-exact, so a derived
-/// value can differ from its decimal expectation by at most one ULP; a bound
-/// of eight is an order of magnitude of headroom that still catches any
-/// dimension or plumbing error (which would be off by many digits, not a ULP).
-///
-/// # Panics
-///
-/// Panics when the two values differ by more than the computed tolerance.
-pub fn assert_close(actual: f64, expected: f64) {
-    let tolerance = 8.0 * f64::EPSILON * expected.abs().max(actual.abs()).max(1.0);
-    assert!(
-        (actual - expected).abs() <= tolerance,
-        "actual {actual} differs from expected {expected} by more than {tolerance}"
-    );
-}
-
 /// 2 H₂ + O₂ → 2 H₂O with molar masses that are exact in binary floating
 /// point (2, 32, 18), so a mass residual is a structural zero rather than a
 /// rounded one.

@@ -4,6 +4,15 @@ All notable changes are documented here, following a keep-a-changelog shape.
 
 ## [Unreleased]
 
+### Fixed
+
+- [patch] Delegated `mass_action_product` and `ImplicitSystem::jacobian` to
+  `eunomia::carried_power_product` (`eunomia 0.14.3`), recovering representable
+  products across intermediate overflow, underflow, and subnormal power
+  rounding while preserving the ordinary normal-range fast path (#131).
+- [patch] Migrated test `assert_close` helpers onto `eunomia::assert_close!`
+  and `eunomia::Tol` (`ryancinsight/eunomia#326`).
+
 ### Changed
 
 - [major] `heat_release` returns `q = -Σⱼ rⱼ ΔHⱼ` (positive for exothermic

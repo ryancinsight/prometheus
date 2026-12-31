@@ -4,6 +4,7 @@
 pub mod common;
 
 use aequitas::systems::si::quantities::{MolarEnergy, ReactionRate, VolumetricPowerDensity};
+use eunomia::{Tol, assert_close};
 use prometheus::{MisshapedEnthalpies, heat_release};
 
 #[test]
@@ -15,7 +16,7 @@ fn heat_release_is_positive_for_exothermic_and_negative_for_endothermic() {
     // ReactionRate × MolarEnergy is exactly VolumetricPowerDensity.
     let q_f64: VolumetricPowerDensity<f64> =
         heat_release(&[rate], &[delta_h]).expect("parallel lengths");
-    common::assert_close(*q_f64.as_base(), 200.0);
+    assert_close!(*q_f64.as_base(), 200.0, Tol::eps_scaled(8.0));
 
     let q_f32: VolumetricPowerDensity<f32> = heat_release(
         &[ReactionRate::from_base(2.0_f32)],
@@ -26,7 +27,7 @@ fn heat_release_is_positive_for_exothermic_and_negative_for_endothermic() {
 
     // Endothermic: ΔH = +100 J/mol at r = 2 mol·m⁻³·s⁻¹ absorbs 200 W/m³ (-200 W/m³).
     let endo = heat_release(&[rate], &[MolarEnergy::from_base(100.0)]).expect("parallel lengths");
-    common::assert_close(*endo.as_base(), -200.0);
+    assert_close!(*endo.as_base(), -200.0, Tol::eps_scaled(8.0));
 
     // Physical oracle: H₂ + ½O₂ → H₂O(g), ΔH° = -241.8 kJ/mol, r > 0 ⇒ q > 0.
     let h2o_heat = heat_release(
@@ -35,7 +36,7 @@ fn heat_release_is_positive_for_exothermic_and_negative_for_endothermic() {
     )
     .expect("parallel lengths");
     assert!(*h2o_heat.as_base() > 0.0);
-    common::assert_close(*h2o_heat.as_base(), 483_600.0);
+    assert_close!(*h2o_heat.as_base(), 483_600.0, Tol::eps_scaled(8.0));
 }
 
 #[test]
@@ -44,7 +45,7 @@ fn heat_release_sums_across_reactions() {
     let enthalpies = [MolarEnergy::from_base(10.0), MolarEnergy::from_base(-20.0)];
     let q = heat_release(&rates, &enthalpies).expect("parallel lengths");
     // -(1·10 + 3·(-20)) = -(10 - 60) = +50 W/m³.
-    common::assert_close(*q.as_base(), 50.0);
+    assert_close!(*q.as_base(), 50.0, Tol::eps_scaled(8.0));
 
     let q_f32 = heat_release(
         &[
