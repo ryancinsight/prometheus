@@ -4,6 +4,8 @@ All notable changes are documented here, following a keep-a-changelog shape.
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-30
+
 ### Fixed
 
 - [patch] Delegated `mass_action_product` and `ImplicitSystem::jacobian` to
@@ -12,6 +14,8 @@ All notable changes are documented here, following a keep-a-changelog shape.
   rounding while preserving the ordinary normal-range fast path (#131).
 - [patch] Migrated test `assert_close` helpers onto `eunomia::assert_close!`
   and `eunomia::Tol` (`ryancinsight/eunomia#326`).
+
+## [0.5.0] - 2026-12-29
 
 ### Changed
 
