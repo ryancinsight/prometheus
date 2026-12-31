@@ -662,3 +662,53 @@ fn invalid_rate_displays_all_variants() {
         "rate constant of order 1 cannot drive a reaction of order 2"
     );
 }
+
+#[test]
+fn typed_mass_action_and_jacobian_recover_intermediate_range_overflow_and_subnormal() {
+    use horae::system::ImplicitSystem as _;
+
+    // Typed mass_action_rate witnesses (#131) in f64 and f32.
+    let k_ov64 = SecondOrderConstant::from_base(2.0_f64.powi(-600));
+    let r_ov64 = mass_action_rate(k_ov64, &[term(2, 2.0_f64.powi(600))]).expect("valid f64 rate");
+    assert_exact(r_ov64, 2.0_f64.powi(600));
+
+    let k_ov32 = SecondOrderConstant::from_base(2.0_f32.powi(-80));
+    let r_ov32 =
+        mass_action_rate(k_ov32, &[term(2, f64::from(2.0_f32.powi(80)))]).expect("valid f32 rate");
+    assert_eq!(r_ov32.as_base().to_bits(), 2.0_f32.powi(80).to_bits());
+
+    let k_sub64 = SecondOrderConstant::from_base(2.0_f64.powi(1000));
+    let r_sub64 =
+        mass_action_rate(k_sub64, &[term(2, 3.0 * 2.0_f64.powi(-539))]).expect("valid f64 sub");
+    assert_exact(r_sub64, 9.0 * 2.0_f64.powi(-78));
+
+    let k_sub32 = SecondOrderConstant::from_base(2.0_f32.powi(100));
+    let r_sub32 = mass_action_rate(k_sub32, &[term(2, f64::from(3.0 * 2.0_f32.powi(-76)))])
+        .expect("valid f32 sub");
+    assert_eq!(
+        r_sub32.as_base().to_bits(),
+        (9.0 * 2.0_f32.powi(-52)).to_bits()
+    );
+
+    // Jacobian consumer (#131): 2A -> B with k = 2^1023, c = 0.25 => dr/dc = 2*k*c = 2^1022
+    // (naive `2 * k` would overflow before multiplying by `c`), and zero concentration yields 0.
+    let net = ReactionNetwork::new(
+        matrix::<f64>(2, &[(0, 0, -1.0), (1, 0, 1.0)]),
+        vec![(
+            SecondOrderConstant::from_base(2.0_f64.powi(1023)).into(),
+            vec![reactant(0, 2)],
+        )],
+    )
+    .expect("valid second-order network");
+    let time = Instant::new(Time::from_base(0.0_f64)).expect("finite time");
+    let mut jac = [0.0_f64; 4];
+    net.jacobian(time, &[0.25_f64, 0.0], &mut jac)
+        .expect("jacobian dimensions match");
+    assert_eq!(jac[0].to_bits(), (-2.0_f64.powi(1022)).to_bits());
+    assert_eq!(jac[2].to_bits(), 2.0_f64.powi(1022).to_bits());
+
+    net.jacobian(time, &[0.0_f64, 0.0], &mut jac)
+        .expect("jacobian at zero");
+    assert_eq!(jac[0].abs().to_bits(), 0.0_f64.to_bits());
+    assert_eq!(jac[2].abs().to_bits(), 0.0_f64.to_bits());
+}

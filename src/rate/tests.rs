@@ -194,3 +194,60 @@ fn largest_order_matches_the_exponential_form() {
         "relative error {relative} exceeds {RELATIVE_BOUND_AT_U32_MAX}: {actual} vs {expected}"
     );
 }
+
+#[test]
+fn representable_products_recover_intermediate_overflow_and_subnormal_rounding() {
+    // Overflow witnesses (#131): intermediate c^2 overflows, final product is representable.
+    assert_eq!(
+        mass_action_product(2.0_f64.powi(-600), [(2.0_f64.powi(600), 2)]).to_bits(),
+        2.0_f64.powi(600).to_bits()
+    );
+    assert_eq!(
+        mass_action_product(2.0_f32.powi(-80), [(2.0_f32.powi(80), 2)]).to_bits(),
+        2.0_f32.powi(80).to_bits()
+    );
+
+    // Subnormal intermediate witnesses (#131): c^2 rounds to min-subnormal in naive evaluation.
+    let exact64 = 9.0 * 2.0_f64.powi(-78);
+    assert_eq!(
+        mass_action_product(2.0_f64.powi(1000), [(3.0 * 2.0_f64.powi(-539), 2)]).to_bits(),
+        exact64.to_bits()
+    );
+    let exact32 = 9.0 * 2.0_f32.powi(-52);
+    assert_eq!(
+        mass_action_product(2.0_f32.powi(100), [(3.0 * 2.0_f32.powi(-76), 2)]).to_bits(),
+        exact32.to_bits()
+    );
+
+    // Permuted order-1 factors that would overflow/underflow mid-product.
+    let c64 = 3.0 * 2.0_f64.powi(-539);
+    assert_eq!(
+        mass_action_product(c64, [(c64, 1), (2.0_f64.powi(1000), 1)]).to_bits(),
+        exact64.to_bits()
+    );
+    assert_eq!(
+        mass_action_product(c64, [(2.0_f64.powi(1000), 1), (c64, 1)]).to_bits(),
+        exact64.to_bits()
+    );
+
+    // Exact dyadic cancellation past i32 exponents (eunomia#373 witness).
+    let n = (1_u32 << 30) - 1;
+    assert_eq!(
+        mass_action_product(1.0_f64, [(2.0_f64.powi(100), n), (2.0_f64.powi(-100), n)]).to_bits(),
+        1.0_f64.to_bits()
+    );
+    assert_eq!(
+        mass_action_product(1.0_f32, [(2.0_f32.powi(100), n), (2.0_f32.powi(-100), n)]).to_bits(),
+        1.0_f32.to_bits()
+    );
+
+    // Genuine overflow and underflow remain infinite / signed zero.
+    assert_eq!(
+        mass_action_product(2.0_f64.powi(600), [(2.0_f64.powi(600), 2)]).to_bits(),
+        f64::INFINITY.to_bits()
+    );
+    assert_eq!(
+        mass_action_product(2.0_f64.powi(-600), [(2.0_f64.powi(-600), 2)]).to_bits(),
+        0.0_f64.to_bits()
+    );
+}

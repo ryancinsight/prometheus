@@ -8,6 +8,7 @@
 pub mod common;
 
 use aequitas::systems::si::quantities::ReactionRate;
+use eunomia::{Tol, assert_close};
 use prometheus::{MisshapedRates, StoichiometricMatrix};
 
 #[test]
@@ -18,9 +19,9 @@ fn net_production_matches_hand_computed_network() {
     let omega: Vec<ReactionRate<f64>> = nu.net_production(&[rate]).expect("one reaction column");
 
     assert_eq!(omega.len(), 3);
-    common::assert_close(*omega[0].as_base(), -6.0); // H2: -2 · 3
-    common::assert_close(*omega[1].as_base(), -3.0); // O2: -1 · 3
-    common::assert_close(*omega[2].as_base(), 6.0); // H2O: +2 · 3
+    assert_close!(*omega[0].as_base(), -6.0, Tol::eps_scaled(8.0)); // H2: -2 · 3
+    assert_close!(*omega[1].as_base(), -3.0, Tol::eps_scaled(8.0)); // O2: -1 · 3
+    assert_close!(*omega[2].as_base(), 6.0, Tol::eps_scaled(8.0)); // H2O: +2 · 3
 }
 
 #[test]
@@ -37,7 +38,7 @@ fn net_production_conserves_total_mass() {
         .zip(&masses)
         .map(|(production, mass)| *production.as_base() * *mass.as_base())
         .sum();
-    common::assert_close(total, 0.0);
+    assert_close!(total, 0.0, Tol::eps_scaled(8.0));
 }
 
 #[test]

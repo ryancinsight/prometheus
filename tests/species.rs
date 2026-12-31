@@ -10,6 +10,7 @@ pub mod common;
 use aequitas::systems::si::quantities::{
     AmountOfSubstance, Mass, MolarConcentration, MolarMass as AequitasMolarMass,
 };
+use eunomia::{Tol, assert_close};
 use prometheus::{Concentration, InvalidConcentration, MolarMass, NonPositiveMolarMass, Species};
 
 #[test]
@@ -23,7 +24,7 @@ fn molar_mass_times_amount_is_mass() {
     // quotient `Mass / AmountOfSubstance`.
     let mass: Mass<f64> = water.molar_mass() * amount;
 
-    common::assert_close(*mass.as_base(), 0.036);
+    assert_close!(*mass.as_base(), 0.036, Tol::eps_scaled(8.0));
 
     // The prometheus name is the aequitas quantity, not a local duplicate.
     let same: AequitasMolarMass<f64> = water.molar_mass();
@@ -57,11 +58,11 @@ fn species_rejects_non_positive_molar_mass() {
 fn concentration_accepts_non_negative_and_rejects_invalid() {
     let zero = Concentration::<f64>::new(MolarConcentration::from_base(0.0))
         .expect("zero concentration is the empty-species state");
-    common::assert_close(*zero.get().as_base(), 0.0);
+    assert_close!(*zero.get().as_base(), 0.0, Tol::eps_scaled(8.0));
 
     let positive = Concentration::<f64>::new(MolarConcentration::from_base(1.5))
         .expect("positive concentration is valid");
-    common::assert_close(*positive.get().as_base(), 1.5);
+    assert_close!(*positive.get().as_base(), 1.5, Tol::eps_scaled(8.0));
 
     assert_eq!(
         Concentration::<f64>::new(MolarConcentration::from_base(-0.1)),
